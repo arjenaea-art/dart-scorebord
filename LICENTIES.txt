@@ -12,8 +12,8 @@ bord.json   Netwerk dat het bord vindt. Zelf getraind voor deze app.
 ort*        ONNX Runtime Web 1.20.1, Microsoft, MIT
 stem-nl     Piper-stem ronnie, CC0
 stem-en     Piper-stem cori, publiek domein
-stem-ref    Schorre Engelse omroeper: Kokoro-82M (hexgrad, Apache-2.0), stem bm_lewis, zelf
-stem-ref2   bewerkt met WORLD (pyworld). Computerstem, geen opname van een bestaande omroeper.
+stem-ref    Engelse omroeper: computerstem, ontworpen op beschrijving met Qwen3-TTS (Alibaba Qwen,
+            Apache-2.0). Geen opname of kopie van een bestaande omroeper.
 Lettertypes Saira Semi Condensed en Tektur: SIL Open Font License 1.1
 
 
@@ -41,7 +41,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-==== Kokoro-82M en MobileNetV4/timm (Apache License 2.0) ====
+==== Qwen3-TTS en MobileNetV4/timm (Apache License 2.0) ====
 
 Apache License
                            Version 2.0, January 2004

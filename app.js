@@ -10,8 +10,8 @@
   const set = { game: 'x01', start: 501, count: 2, legs: 2, out: 'double', rounds: 7, voice: 'ref', names: ['Speler 1', 'Speler 2', 'Speler 3', 'Speler 4'], ...(load().set || {}) };
   if (!G.NAMES[set.game]) set.game = 'x01';
   if (!load().caller) { if (set.voice !== 'off') set.voice = 'ref'; store({ set, caller: true }); } /* nieuwe omroeper een keer voorzetten */
-  if (!['ref', 'ref2', 'nl', 'en', 'off'].includes(set.voice)) set.voice = 'ref';
-  const caller = () => set.voice === 'ref' || set.voice === 'ref2';
+  if (!['ref', 'nl', 'en', 'off'].includes(set.voice)) set.voice = 'ref';
+  const caller = () => set.voice === 'ref';
   let st = null, past = [], tab = 'board', mod = 1, sel = -1, timer = 0, thumbs = {}, serial = 0, live = [];
   const HELP = { x01: 'Speel terug naar precies 0.', cricket: 'Gooi 15 tot 20 en bull elk drie keer. Daarna tellen ze als punten.', clock: 'Raak 1 tot 20 op volgorde, daarna bull.', shanghai: 'Zeven rondes, ronde 3 gooi je op 3. Enkel, dubbel en triple in een beurt wint direct.', bob: 'Dubbels trainen. Begin met 27, mis je alles dan gaat het dubbel eraf.', high: 'Wie gooit de meeste punten in een paar beurten?' };
   const FIELDS = [['fGame', 'game'], ['fStart', 'start'], ['fCount', 'count'], ['fLegs', 'legs'], ['fOut', 'out'], ['fRounds', 'rounds'], ['fVoice', 'voice']];
@@ -31,7 +31,7 @@
   $('names').addEventListener('focusin', e => e.target.select && e.target.select());
 
   /* ---------- stem ----------
-     Opgenomen clips: stem-ref en stem-ref2 = schorre Engelse omroeper (Kokoro, Apache-2.0, zelf bewerkt),
+     Opgenomen clips: stem-ref = Engelse omroeper (Qwen3-TTS, Apache-2.0),
      stem-nl en stem-en = Piper-stemmen ronnie (CC0) en cori (publiek domein). */
   let mute = false, ac = null, gain = null, clips = {}, playing = [], hush = null, voiceState = 'uit', turnId = 0;
   const SILENT = (() => { const n = 8000, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => { b[o + i] = c.charCodeAt(0); }); w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44); return b; })();
