@@ -334,7 +334,7 @@
     $('calOk').disabled = !(b && eye.ready && (b.q > .3 || eye.held)); $('retry').hidden = !eye.fail;
   }
   function watch() {
-    const [w, h] = dims(), b = eye.b; if (!b || !w) return; eye.size = w + 'x' + h; const c = eye.crop = V.crop(b.H, w, h, 1100);
+    const [w, h] = dims(), b = eye.b; if (!b || !w) return; eye.size = w + 'x' + h; const c = eye.crop = V.crop(b.H, w, h, 1180);
     eye.sw = 96; eye.sh = Math.max(24, Math.round(96 * c.dh / c.dw)); tell({ type: 'watch', H: c.H, L: { k: b.L ? b.L.k : 0, cx: c.cam.cx, cy: c.cam.cy, f: c.cam.size * .75 }, G: b.G });
     eye.watching = true; eye.wait = false; eye.left = eye.n = -1; eye.state = ''; eye.prev = null; eye.out = null; eye.dirty = true; eye.quiet = 0; eye.want = true; live = []; leaveCal(); draw();
   }

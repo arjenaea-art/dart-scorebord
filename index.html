@@ -3,6 +3,7 @@
 <title>Dart scorebord</title>
 <meta name="description" content="Darts scoren met je telefooncamera. Zet je telefoon op een statief, gooi, en de app telt en roept je score."><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="favicon-64.png"><link rel="apple-touch-icon" href="icoon-apple-180.png"><meta name="theme-color" content="#0a0d3d"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Dart score"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script>if(navigator.standalone===true||matchMedia("(display-mode:standalone)").matches)document.documentElement.classList.add("alone")</script>
 <style>
 @font-face{font-family:"Saira Semi Condensed";font-weight:400;font-display:swap;src:url(saira-semi-condensed-400.woff2) format("woff2")}
 @font-face{font-family:"Saira Semi Condensed";font-weight:500;font-display:swap;src:url(saira-semi-condensed-500.woff2) format("woff2")}
@@ -206,4 +207,18 @@ fieldset{border:0;margin:0;padding:0}legend{padding:0;margin-bottom:8px;font-wei
 <script src="stats.js"></script>
 <script src="app.js"></script>
 <script src="install.js"></script>
+<style>
+/* Als app op het beginscherm: niets onder de klok. Bovenaan een effen strook, elk scherm scrollt daaronder zelf. */
+html.alone{--top:calc(env(safe-area-inset-top) + min(env(safe-area-inset-top)*.25,14px))}
+html.alone{height:100vh;overflow:hidden}
+html.alone body{position:fixed;inset:0;height:100vh;padding-top:var(--top);overflow:hidden}
+html.alone #setup,html.alone #done{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:none}
+html.alone .hero::before{content:"";position:absolute;z-index:1;inset:0 0 auto;height:34px;background:linear-gradient(var(--g),transparent)}
+html.alone .hero #statsBtn{top:14px}
+html.alone #bar{padding-top:4px}
+html.alone #cam.full,html.alone #stats,html.alone #photoBox{top:var(--top)}
+html.alone #cam.full{padding-top:8px}
+html.alone #stats>div{padding-top:10px}
+html.alone #done{padding-top:24px}
+</style>
 </body></html>

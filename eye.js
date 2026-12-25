@@ -3,7 +3,7 @@
 importScripts('vision.js', 'ort.wasm.min.js');
 const V = self.Vision, N = V.RS;
 let nets = null, H = null, L = null, G = V.RINGS, map = null, base = null, ref = null, prev = null, state = '', q0 = 0, crop = null, busy = false;
-let darts = [], cands = [], gone = 0, accept = 3, wait = false, stuck = 0, idle = 0, sick = 0, own = 0, turnNo = 0, grey = false, told = false, tries = 0, gainUp = 1, armed = true, armBy = 0, lates = [], aud = null, audAt = 0, audOk = false, extra = [], spare = null, settle = 0, nid = 0, turns = 0, todo = [];
+let darts = [], cands = [], gone = 0, accept = 3, wait = false, stuck = 0, idle = 0, sick = 0, own = 0, turnNo = 0, grey = false, told = false, tries = 0, gainUp = 1, armed = true, armBy = 0, lates = [], aud = null, audAt = 0, audOk = false, extra = [], spare = null, settle = 0, nid = 0, turns = 0, todo = [], ringN = 0, ringC = [];
 const SURE = .3, MAYBE = .3, LOW = .12, TWIN = .38, VAGUE = .35, FAST = .4, MOVE = .45, MISS1 = .36, MISS2 = .3, SPARE = .27; /* hoe zeker het netwerk moet zijn */
 const FIT = [224, 96]; /* kleinste uitsnede en rand eromheen */
 const GREY = new Uint8Array(N * N * 3).fill(114);
@@ -97,7 +97,7 @@ async function pass(j, way) {
   }
   j.n++; return j;
 }
-function peaks(j, low) {
+function peaks(j, low, far = 208) {
   const out = [];
   for (const { X0, Y0, W, Hh, h } of j.L) {
     const M = W / 2, K = Hh / 2, lim = low * j.n;
@@ -110,7 +110,7 @@ function peaks(j, low) {
     }
   }
   out.sort((p, q) => q.s - p.s); const keep = [];
-  for (const p of out) if (Math.hypot(p.x, p.y) < 208 && keep.every(q => Math.hypot(p.x - q.x, p.y - q.y) > 4)) keep.push(p);
+  for (const p of out) if (Math.hypot(p.x, p.y) < far && keep.every(q => Math.hypot(p.x - q.x, p.y - q.y) > 4)) keep.push(p);
   return keep;
 }
 async function tips(rc, rf, boxes, low = .3, ways = [0]) { const j = job(rc, rf, boxes); for (const w of ways) await pass(j, w); return peaks(j, low); }
@@ -118,7 +118,7 @@ async function tips(rc, rf, boxes, low = .3, ways = [0]) { const j = job(rc, rf,
 /* ---------- volgen ---------- */
 /* ref = leeg bord, prev = laatste stand (met de pijlen die al geteld zijn). Een nieuwe pijl is wat er sinds prev bijkwam.
    Los daarvan telt de app steeds na (audit): alles wat afwijkt van het lege bord nog eens bekijken, dus ook een gemiste pijl komt boven. */
-const reset = () => { darts = []; cands = []; gone = stuck = idle = turnNo = own = settle = 0; ref = prev = base = null; state = ''; grey = told = false; armed = true; lates = []; aud = null; extra = []; spare = null; audAt = 0; todo = []; };
+const reset = () => { darts = []; cands = []; gone = stuck = idle = turnNo = own = settle = 0; ref = prev = base = null; state = ''; grey = told = false; armed = true; lates = []; aud = null; extra = []; spare = null; audAt = 0; todo = []; ringN = 0; ringC = []; };
 function near(a, list, lim) { let b = null, d = lim; for (const q of list) { const e = Math.hypot(a.x - q.x, a.y - q.y); if (e < d) { d = e; b = q; } } return b; }
 const strong = m => { const o = []; for (let i = 0; i < m.length; i++) if (m[i] === 1) o.push(i); return o; };
 /* losse plukken in het verschilbeeld. at(punt) = nummer van de pluk eronder, boxes = kaders eromheen (overlappende samen) */
@@ -168,8 +168,8 @@ async function look(img, still) {
   }
   stuck = 0; const all = grey ? full : prev === ref ? now : V.change(rc, ref), quick = now.f < .045; /* quick: verandering zo klein als een pijl, dus geen arm of hand */
   /* zijn er pijlen uit het bord? de plek van de pijl is dan veranderd en lijkt weer op het lege bord */
-  for (const d of darts) d.away = share(d.cells, i => now.m[i]) > .55 && (grey || share(d.cells, i => all.m[i] !== 1) > .6);
-  if (still && !grey && darts.some(d => d.away)) { const E = await tips(rc, ref, pieces(all.m).all, .28); for (const d of darts) if (d.away && near(d, E, 7)) d.away = false; } /* punt zit er nog: alleen bedekt of geraakt */
+  for (const d of darts) d.away = share(d.cells, i => now.o[i]) > .55 && (grey || share(d.cells, i => all.o[i] !== 1) > .6);
+  if (still && !grey && darts.some(d => d.away)) { const E = await tips(rc, ref, pieces(darts.some(d => d.ring) ? all.o : all.m).all, .28); for (const d of darts) if (d.away && near(d, E, 7)) d.away = false; } /* punt zit er nog: alleen bedekt of geraakt */
   const away = darts.filter(d => d.away).length, left = accept - darts.length;
   if (own && performance.now() > own && still && !away) { /* zelf ingevoerd en niet gezien: huidige stand is het nieuwe uitgangspunt */
     own = 0; const cells = strong(now.m); if (now.f > .0006) { darts.push({ id: ++nid, x: 999, y: 999, s: 0, cells }); accept++; } prev = rc; cands = []; aud = null; return { want: true, P: [], f: now.f };
@@ -209,24 +209,26 @@ async function look(img, still) {
       if (!now.box || now.f < .0006 || performance.now() > armBy) armed = true; else if (!armed && !P.length) { ref = prev = rc; idle = 0; aud = null; }
       if (now.box && !P.length && prev !== rc && now.f > .0004) { /* wel iets nieuws, maar geen pijlpunt */
         if (++idle > 7) { if (now.f > .002 && !told) { told = true; send('unsure', {}); } prev = rc; if (!darts.length) ref = rc; idle = 0; aud = null; }
-      } else if (!now.box) { idle = 0; if (!darts.length) { const same = prev === ref; mix(prev, rc); if (!same) ref = prev; } else mix(prev, rc); }
+      } else if (!now.box && now.ring > 3) idle = 0; /* iets in de zwarte ring: eerst bekijken, niet wegmengen */
+      else if (!now.box) { idle = 0; if (!darts.length) { const same = prev === ref; mix(prev, rc); if (!same) ref = prev; } else mix(prev, rc); }
     }
   } else if (!still) idle = 0;
+  if (still && go && !hit && !cands.length && armed && now.ring > 3 && now.f < .045) { if (++ringN > 1) hit = await rim(rc, now); if (ringN > 24) { prev = rc; if (!darts.length) ref = rc; ringN = 0; ringC = []; aud = null; } } else { ringN = 0; ringC = []; }
   /* bord weer leeg? */
-  let want = !armed || cands.length > 0 || idle > 0 || away > 0 || hit > 0;
+  let want = !armed || (ringN > 0 && ringN < 12) || cands.length > 0 || idle > 0 || away > 0 || hit > 0;
   if (darts.length || wait) {
     /* out = aantal keer achter elkaar dat het leeg moet lijken. Bij twijfel over het lege beeld (plain) kijkt het netwerk zonder vergelijking. */
-    let out = 0, plain = grey; const same = !grey && all.f < .06, off = darts.length && darts.every(d => share(d.cells, i => now.m[i]) > .5);
+    let out = 0, plain = grey; const same = !grey && all.f < .06, off = darts.length && darts.every(d => share(d.cells, i => now.o[i]) > .5);
     if (still && !hit) {
       if (darts.length && away === darts.length && (same || grey)) out = 2;
       else if (off) { out = away ? 3 : 8; plain = true; }
       else if (away && (same || grey)) out = 4;
-      else if (!grey && all.f < .0012 && (now.box || wait)) out = 3;
+      else if (!grey && all.f < .0012 && (now.box || wait) && !darts.some(d => d.ring && !d.away)) out = 3;
       else if (wait) out = 6;
     }
     let late = [];
     if (out) {
-      const E = (await tips(rc, plain ? null : ref, plain || !all.box ? null : pieces(all.m).all, .28, [0, 1])).filter(p => p.s > .42 || near(p, darts, 9));
+      const E = (await tips(rc, plain ? null : ref, plain || (!all.box && !all.ring) ? null : pieces(darts.some(d => d.ring) ? all.o : all.m).all, .28, [0, 1])).filter(p => p.s > .42 || near(p, darts, 9));
       late = darts.length && off ? E.filter(p => !near(p, darts, 9)) : []; /* pijl van de volgende speler zit er al in */
       /* punten elders: vaak de pijlen in de hand. Pas geloven als ze lang op precies dezelfde plek zitten */
       const fixed = late.length && late.length === lates.length && late.every(p => near(p, lates, 2.5)); lates = late; aud = null;
@@ -246,6 +248,15 @@ async function look(img, still) {
   let seen = P; if (still && !want && !grey && !wait && !own && !now.box && all.box) { const r = await audit(rc, all); if (r) { want = r.more; seen = r.E || P; } }
   else if (now.box || !still) aud = null;
   return { want, slow: idle > 2, P: seen, f: now.f, dx, dy, out: away };
+}
+/* Zwarte ring om het speelvlak: telt als mis. Los van de gewone herkenning en strenger, want hier komen ook armen en handen binnen:
+   het beeld moet stil zijn en het netwerk moet de punt drie keer achter elkaar op dezelfde plek zien. */
+async function rim(rc, now) {
+  const bits = pieces(now.o); if (!bits.all.length) return 0; const j = job(rc, prev, bits.all); for (let w = 0; w < 4; w++) await pass(j, w);
+  const c = peaks(j, LOW, 227).find(p => Math.hypot(p.x, p.y) > 168 && !near(p, darts, 6)); if (!c || c.s < .24) { ringC = []; return 0; }
+  if (ringC.length && !near(c, ringC, 4)) ringC = []; ringC.push(c); if (ringC.length < 3) return 0;
+  const id = bits.at(c), all_ = strong(now.o), mine = all_.filter(i => bits.id[i] === id), d = { id: ++nid, x: c.x, y: c.y, s: c.s, cells: mine.length > 5 ? mine : all_, ring: true }; darts.push(d); if (own) { own = 0; accept++; d.hand = true; } else report('dart', d, rc);
+  prev = rc; tries = idle = ringN = 0; ringC = []; told = false; aud = null; extra = []; spare = null; audAt = 0; audOk = false; return 1;
 }
 async function audit(rc, all) {
   const t = performance.now(); if (!aud) { if (t < audAt) return { more: !audOk }; const bits = pieces(all.m); if (!bits.all.length) return null; aud = { bits, j: job(rc, ref, bits.all) }; }

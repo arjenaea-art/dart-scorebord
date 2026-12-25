@@ -328,15 +328,15 @@
   /* Uitsnede rond het bord. H hoort bij een beeld van W x Hh; geeft uitsnede, schaal en H/cam in uitsnede-pixels. */
   function crop(H, W, Hh, max) {
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    for (let a = 0; a < 360; a += 10) { const [x, y] = apply(H, ...pol(216, a)); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    for (let a = 0; a < 360; a += 10) { const [x, y] = apply(H, ...pol(232, a)); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     const P = pose(H, W / 2, Hh / 2, Math.max(W, Hh));
     x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(W, Math.ceil(x1)); y1 = Math.min(Hh, Math.ceil(y1));
     const k = Math.min(1, max / Math.max(x1 - x0, y1 - y0));
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, k, dw: Math.round((x1 - x0) * k), dh: Math.round((y1 - y0) * k), H: reframe(H, x0, y0, k), cam: { cx: (W / 2 - x0) * k, cy: (Hh / 2 - y0) * k, size: Math.max(W, Hh) * k }, angle: P.angle };
   }
 
-  /* ---------- rechtgetrokken bordbeeld: 640 x 640, 1,5 px per mm, 20 boven ---------- */
-  const RS = 640, RP = 1.5;
+  /* ---------- rechtgetrokken bordbeeld: 704 x 704, 1,5 px per mm, 20 boven ---------- */
+  const RS = 704, RP = 1.5;
   /* Vooraf uitgerekend waar elke pixel in de uitsnede ligt */
   function rectMap(H, L) {
     const m = new Float32Array(RS * RS * 2); let k = 0;
@@ -390,7 +390,7 @@
   }
   /* Aandeel van het bord dat sterk afwijkt van het lege bord, na lichtcorrectie; m = masker per 4x4 blok */
   function change(cur, ref) {
-    const n = RS / 4, m = new Uint8Array(n * n), lut = new Float32Array(768); let k = 0, tot = 0;
+    const n = RS / 4, m = new Uint8Array(n * n), o = new Uint8Array(n * n), lut = new Float32Array(768); let k = 0, tot = 0, ring = 0;
     /* belichting gelijktrekken: per kleur cur = a * ref + b, met uitschieters (pijlen, hand) eruit */
     for (let c = 0; c < 3; c++) {
       let a = 1, b = 0;
@@ -403,14 +403,14 @@
     }
     const g = lut[256 + 128] / 128;
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const X = x * 4 + 2 - RS / 2, Y = y * 4 + 2 - RS / 2; if (X * X + Y * Y > 262 * 262) continue; tot++;
+      const X = x * 4 + 2 - RS / 2, Y = y * 4 + 2 - RS / 2; const D = X * X + Y * Y; if (D > 342 * 342) continue; const inn = D <= 262 * 262; if (inn) tot++; /* m = speelvlak, o = ook de zwarte ring met cijfers tot de rand van het bord (228 mm) */
       let s = 0; for (const [a, b] of [[0, 0], [2, 0], [0, 2], [2, 2]]) { const i = ((y * 4 + b) * RS + x * 4 + a) * 3; for (let c = 0; c < 3; c++) { const u = ref[i + c], v = cur[i + c] - lut[c * 256 + u]; if (u < 249 || v < 0) s += Math.abs(v); } }
-      if (s / 12 > 26) { m[y * n + x] = 1; k++; } else if (s / 12 > 11) m[y * n + x] = 2;
+      const v = s / 12 > 26 ? 1 : s / 12 > 11 ? 2 : 0; if (!v) continue; o[y * n + x] = v; if (inn) { m[y * n + x] = v; if (v === 1) k++; } else if (v === 1) ring++;
     }
     /* omhullende van alles wat iets afwijkt; losse blokjes (ruis) tellen niet */
     let x0 = n, y0 = n, x1 = -1, y1 = -1;
     for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) { const i = y * n + x; if (!m[i]) continue; if ((m[i - 1] > 0) + (m[i + 1] > 0) + (m[i - n] > 0) + (m[i + n] > 0) < 2) continue; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-    return { f: k / tot, m, gain: g, box: x1 < 0 ? null : [x0 * 4, y0 * 4, x1 * 4 + 4, y1 * 4 + 4] };
+    return { f: k / tot, m, o, ring, gain: g, box: x1 < 0 ? null : [x0 * 4, y0 * 4, x1 * 4 + 4, y1 * 4 + 4] };
   }
   root.Vision = { solve, phase, shrink, RINGS, RS, RP, rectMap, rectify, measureRings, change, chroma, boxBlur, bend, unbend, crop, pose, ORDER, R, ANCHORS, pol, homography, apply, invert, reframe, scaleAt, scoreAt, refine, fineFit, findBoard, toImg, toBoard, drift, fitScore };
 })(typeof window === 'undefined' ? globalThis : window);
