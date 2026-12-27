@@ -4,16 +4,17 @@
    x en y in mm vanaf de bull (20 = boven), alleen als de camera of een tik op het bord de plek gaf. */
 (function (root) {
   const KEY = 'dartscorebord-db1', E = root.Engine;
+  const TRAIN = ['dbl', 'gem', 'fin'];
   const pts = d => d[0] * d[1], label = d => E.label({ m: d[0], n: d[1] });
 
   /* ---------- wedstrijd bijhouden ---------- */
   const uid = () => 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const start = st => ({ id: uid(), t: Date.now(), e: Date.now(), g: st.cfg.game || 'x01', c: { start: st.cfg.start || 0, out: st.cfg.out || '', legs: st.cfg.legs || 1, rounds: st.cfg.rounds || 0 }, n: st.players.map(p => p.name), w: null, tie: false, done: false, legs: [{ w: null, s: 0, T: [] }] });
+  const start = st => ({ id: uid(), t: Date.now(), e: Date.now(), g: st.cfg.game || 'x01', c: { start: st.cfg.start || 0, out: st.cfg.out || '', legs: st.cfg.legs || 1, rounds: st.cfg.rounds || 0, ...(st.cfg.mode ? { mode: st.cfg.mode, one: st.cfg.one } : {}), ...(st.cfg.range ? { range: st.cfg.range } : {}) }, n: st.players.map(p => p.name), w: null, tie: false, done: false, legs: [{ w: null, s: 0, T: [] }] });
   const pack = d => { const o = [d.m, d.m ? d.n : 0]; if (d.x !== undefined && Math.hypot(d.x, d.y) < 260) o.push(Math.round(d.x), Math.round(d.y)); return o; };
   /* na = stand na het afsluiten van de beurt, voor = beurt zoals die was */
   function turn(rec, na, p, darts, t) {
     const L = rec.legs[rec.legs.length - 1], x = rec.g === 'x01', last = na.turns[na.turns.length - 1];
-    L.T.push({ p, s: x ? (t.status === 'bust' ? 0 : t.total) : last ? last.scored : t.total, r: x ? t.rem : 0, f: t.status === 'bust' ? 1 : t.status === 'win' ? 2 : 0, d: darts.map(pack) });
+    L.T.push({ p, s: x ? (t.status === 'bust' ? 0 : t.total) : last ? last.scored : t.total, r: x ? t.rem : 0, f: t.status === 'bust' ? 1 : t.status === 'win' || t.status === 'out' ? 2 : 0, d: darts.map(pack), ...(last && last.goal ? { q: last.goal } : {}) });
     rec.e = Date.now();
     if (x ? na.lastLeg : na.winner !== null || na.tie) L.w = x ? p : na.winner;
     if (na.winner !== null || na.tie) { rec.done = true; rec.w = na.winner; rec.tie = !!na.tie; } else if (L.w !== null) rec.legs.push({ w: null, s: na.starter, T: [] });
@@ -25,7 +26,8 @@
   /* list = wedstrijden, name = speler, leg = nummer of undefined */
   function calc(list, name, leg) {
     const R = { games: 0, wins: 0, legs: 0, legWins: 0, turns: 0, darts: 0, points: 0, d9: 0, p9: 0, high: 0, n180: 0, n140: 0, n100: 0, n60: 0, bestOut: 0, bestLeg: 0, legDarts: [], busts: 0, att: 0, hit: 0, dbl: {}, pos: [[0, 0], [0, 0], [0, 0]], hist: [0, 0, 0, 0, 0, 0, 0],
-      thrown: 0, kind: { T: 0, S: 0, D: 0, B: 0, M: 0 }, field: {}, num: {}, xy: [], typed: 0, aim: { n: 0, s20: 0, t20: 0, s5: 0, s1: 0, dx: 0, dy: 0, k: 0 }, trend: [] };
+      thrown: 0, kind: { T: 0, S: 0, D: 0, B: 0, M: 0 }, field: {}, num: {}, xy: [], typed: 0, aim: { n: 0, s20: 0, t20: 0, s5: 0, s1: 0, dx: 0, dy: 0, k: 0 }, trend: [],
+      trains: 0, tr: { dbl: {}, dn: 0, dh: 0, gd: 0, gp: 0, gem: [], fn: 0, fh: 0, fbest: 0, fin: {} } };
     const throw_ = d => {
       R.thrown++; const l = label(d); R.field[l] = (R.field[l] || 0) + 1; R.kind[!d[0] ? 'M' : d[1] === 25 ? 'B' : d[0] === 3 ? 'T' : d[0] === 2 ? 'D' : 'S']++; if (d[0]) R.num[d[1]] = (R.num[d[1]] || 0) + 1;
       if (d.length > 2) R.xy.push([d[2], d[3], 1]); else if (d[0]) { R.typed++; const i = root.Vision ? root.Vision.ORDER.indexOf(d[1]) : -1, r = d[1] === 25 ? 0 : d[0] === 3 ? 103 : d[0] === 2 ? 166 : 134; if (d[1] === 25 || i >= 0) { const [x, y] = d[1] === 25 ? [0, 0] : root.Vision.pol(r, i * 18); R.xy.push([x, y, 0]); } }
@@ -35,12 +37,15 @@
         const s = M.S[name]; if (!s) continue; R.games += s.games; R.wins += s.wins; for (const k of ['darts', 'points', 'd9', 'p9', 'n180', 'n140', 'n100']) R[k] += s[k] || 0; R.high = Math.max(R.high, s.high || 0); R.bestOut = Math.max(R.bestOut, s.bestOut || 0); if (s.bestLeg) R.bestLeg = R.bestLeg ? Math.min(R.bestLeg, s.bestLeg) : s.bestLeg;
         for (const [x, y] of s.hits || []) { const c = root.Vision.scoreAt(x, y, [6.6, 15.9, 98, 108, 161, 171]); throw_([c.m, c.n, x, y]); } if (s.darts) R.trend.push({ t: M.t, id: M.id, avg: s.points / s.darts * 3 }); continue;
       }
-      const i = M.n.indexOf(name); if (i < 0) continue; const x = M.g === 'x01'; let md = 0, mp = 0, any = false;
+      const i = M.n.indexOf(name); if (i < 0) continue; const x = M.g === 'x01', train = TRAIN.includes(M.g), Q = R.tr; let md = 0, mp = 0, any = false, gd = 0, gp = 0;
       M.legs.forEach((L, k) => {
         if (leg !== undefined && leg !== k) return; let n = 0, ld = 0; const T = L.T.filter(t => t.p === i); if (!T.length) return; any = true;
         if (x) { R.legs++; if (L.w === i) R.legWins++; }
         for (const t of T) {
           R.turns++; for (const d of t.d) throw_(d);
+          if (M.g === 'dbl') { const b = Q.dbl[t.q] = Q.dbl[t.q] || [0, 0]; b[0] += 3; b[1] += t.s; Q.dn += 3; Q.dh += t.s; continue; }
+          if (M.g === 'fin') { const k = t.q <= 60 ? 'Tot 60' : t.q <= 100 ? '61 tot 100' : '101 tot 170', b = Q.fin[k] = Q.fin[k] || [0, 0]; b[0]++; Q.fn++; if (t.f === 2) { b[1]++; Q.fh++; Q.fbest = Math.max(Q.fbest, t.q); } continue; }
+          if (M.g === 'gem') { gd += 3; gp += t.s; Q.gd += 3; Q.gp += t.s; }
           if (!x) { R.high = Math.max(R.high, t.d.reduce((a, d) => a + pts(d), 0)); continue; }
           const c = t.f === 2 ? t.d.length : 3; R.darts += c; R.points += t.s; md += c; mp += t.s; ld += c; if (n++ < 3) { R.d9 += c; R.p9 += t.s; }
           R.high = Math.max(R.high, t.s); if (t.f === 1) R.busts++; if (t.s === 180) R.n180++; else if (t.s >= 140) R.n140++; else if (t.s >= 100) R.n100++; else if (t.s >= 60) R.n60++;
@@ -56,11 +61,11 @@
         }
         if (x && L.w === i) { R.legDarts.push(ld); R.bestLeg = R.bestLeg ? Math.min(R.bestLeg, ld) : ld; }
       });
-      if (!any) continue; R.games++; if (M.w === i) R.wins++; if (md) R.trend.push({ t: M.t, id: M.id, avg: mp / md * 3 });
+      if (gd) R.tr.gem.push({ t: M.t, avg: gp / gd * 3, n: gd / 3 }); if (!any) continue; if (train) { R.trains++; continue; } R.games++; if (M.w === i) R.wins++; if (md) R.trend.push({ t: M.t, id: M.id, avg: mp / md * 3 });
     }
     R.avg = R.darts ? R.points / R.darts * 3 : null; R.avg9 = R.d9 ? R.p9 / R.d9 * 3 : null; R.out = R.att ? R.hit / R.att * 100 : null;
     if (R.aim.k) { R.aim.dx /= R.aim.k; R.aim.dy /= R.aim.k; }
-    R.trend.sort((a, b) => a.t - b.t); return R;
+    R.trend.sort((a, b) => a.t - b.t); R.tr.gem.sort((a, b) => a.t - b.t); R.tr.avg = R.tr.gd ? R.tr.gp / R.tr.gd * 3 : null; return R;
   }
   /* alle spelers, meeste wedstrijden eerst */
   function names(list) { const c = {}; for (const M of list) for (const n of M.g === 'oud' ? Object.keys(M.S) : M.n) c[n] = (c[n] || 0) + (M.g === 'oud' ? M.S[n].games || 1 : 1); return Object.entries(c).sort((a, b) => b[1] - a[1]).map(q => q[0]); }

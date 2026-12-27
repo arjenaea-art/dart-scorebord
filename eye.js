@@ -3,7 +3,7 @@
 importScripts('vision.js', 'ort.wasm.min.js');
 const V = self.Vision, N = V.RS;
 let nets = null, H = null, L = null, G = V.RINGS, map = null, base = null, ref = null, prev = null, state = '', q0 = 0, crop = null, busy = false;
-let darts = [], cands = [], gone = 0, accept = 3, wait = false, stuck = 0, idle = 0, sick = 0, own = 0, turnNo = 0, grey = false, told = false, tries = 0, gainUp = 1, armed = true, armBy = 0, lates = [], aud = null, audAt = 0, audOk = false, extra = [], spare = null, settle = 0, nid = 0, turns = 0, todo = [], ringN = 0, ringC = [];
+let darts = [], cands = [], gone = 0, accept = 3, wait = false, stuck = 0, idle = 0, sick = 0, own = 0, turnNo = 0, grey = false, told = false, tries = 0, gainUp = 1, armed = true, armBy = 0, lates = [], aud = null, audAt = 0, audOk = false, extra = [], spare = null, settle = 0, nid = 0, turns = 0, todo = [], ringN = 0, ringC = [], clean = null, sw = null, swAt = 0, swOld = [], swNone = 0, force = 0;
 const SURE = .3, MAYBE = .3, LOW = .12, TWIN = .38, VAGUE = .35, FAST = .4, MOVE = .45, MISS1 = .36, MISS2 = .3, SPARE = .27; /* hoe zeker het netwerk moet zijn */
 const FIT = [224, 96]; /* kleinste uitsnede en rand eromheen */
 const GREY = new Uint8Array(N * N * 3).fill(114);
@@ -118,7 +118,7 @@ async function tips(rc, rf, boxes, low = .3, ways = [0]) { const j = job(rc, rf,
 /* ---------- volgen ---------- */
 /* ref = leeg bord, prev = laatste stand (met de pijlen die al geteld zijn). Een nieuwe pijl is wat er sinds prev bijkwam.
    Los daarvan telt de app steeds na (audit): alles wat afwijkt van het lege bord nog eens bekijken, dus ook een gemiste pijl komt boven. */
-const reset = () => { darts = []; cands = []; gone = stuck = idle = turnNo = own = settle = 0; ref = prev = base = null; state = ''; grey = told = false; armed = true; lates = []; aud = null; extra = []; spare = null; audAt = 0; todo = []; ringN = 0; ringC = []; };
+const reset = () => { darts = []; cands = []; gone = stuck = idle = turnNo = own = settle = 0; ref = prev = base = null; state = ''; grey = told = false; armed = true; lates = []; aud = null; extra = []; spare = null; audAt = 0; todo = []; ringN = 0; ringC = []; clean = sw = null; swOld = []; swNone = force = 0; swAt = performance.now() + 2500; };
 function near(a, list, lim) { let b = null, d = lim; for (const q of list) { const e = Math.hypot(a.x - q.x, a.y - q.y); if (e < d) { d = e; b = q; } } return b; }
 const strong = m => { const o = []; for (let i = 0; i < m.length; i++) if (m[i] === 1) o.push(i); return o; };
 /* losse plukken in het verschilbeeld. at(punt) = nummer van de pluk eronder, boxes = kaders eromheen (overlappende samen) */
@@ -153,7 +153,7 @@ async function look(img, still) {
     const P = await tips(rc, null, null, .4, [0, 1]);
     if (P.length && ++stuck < 14) { if (stuck > 1) say('notempty'); return { want: true, slow: stuck > 1, P }; } /* blijft het zo, dan toch beginnen: wat er nu hangt telt niet mee */
     if (!still) return { want: true, P };
-    stuck = 0; ref = prev = rc; base = img; q0 = 0; tune(img, 0, 0); say('ready'); send('clear', { first: true }); return { want: false, P };
+    stuck = 0; ref = prev = clean = rc; base = img; q0 = 0; tune(img, 0, 0); say('ready'); send('clear', { first: true }); return { want: false, P };
   }
   let now = V.change(rc, prev);
   if (now.f > .3) { /* iemand voor het bord, telefoon verschoven of ander licht */
@@ -235,9 +235,9 @@ async function look(img, still) {
       if (E.length !== late.length) { gone = 0; P = E; } else { want = true; if (!late.length) gone++; else if (fixed) gone += .34; else gone = 0; }
     } else { gone = 0; lates = []; }
     if (out && gone >= out) {
-      const had = darts.length, old = ref; darts = []; cands = []; gone = 0; wait = grey = told = false; ref = prev = rc; armed = false; armBy = performance.now() + 2500; lates = []; aud = null; extra = []; spare = null; todo = []; send('clear', { had });
+      const had = darts.length, old = ref; darts = []; cands = []; gone = 0; wait = grey = told = false; ref = prev = clean = rc; swStop(); armed = false; armBy = performance.now() + 2500; lates = []; aud = null; extra = []; spare = null; todo = []; send('clear', { had });
       if (!late.length) { if (++turns % 3 === 1 || Math.hypot(dx, dy) > .5) tune(img, dx, dy); }
-      else if (!plain) ref = prev = old; /* leeg beeld klopt nog: de nieuwe pijl komt er de volgende keer vanzelf uit */
+      else if (!plain) ref = prev = clean = old; /* leeg beeld klopt nog: de nieuwe pijl komt er de volgende keer vanzelf uit */
       else { grey = true; for (const c of late.slice(0, 3)) { const d = { id: ++nid, x: c.x, y: c.y, s: c.s, cells: strong(now.m) }; darts.push(d); report('dart', d, rc, { vague: true }); } }
       say('ready'); return { want: true, P: late, f: now.f };
     }
@@ -245,7 +245,10 @@ async function look(img, still) {
   } else say('ready');
   if (todo.length && !hit && !cands.length && !away && (still || !now.box)) { await second(still && !now.box); if (todo.length) return { want: true, P, f: now.f, dx, dy, out: away }; }
   /* rustig moment: natellen, een stapje per blik zodat een nieuwe pijl nooit hoeft te wachten */
-  let seen = P; if (still && !want && !grey && !wait && !own && !now.box && all.box) { const r = await audit(rc, all); if (r) { want = r.more; seen = r.E || P; } }
+  let seen = P;
+  if (hit || cands.length || away || !still) { sw = null; swOld = []; swNone = 0; if (!force) swAt = performance.now() + (hit ? 4000 : 1500); }
+  else if (clean && (sw || performance.now() > swAt)) { const r = await sweep(rc, now, img, dx, dy); if (r) return { want: r.more, P: r.P || P, f: now.f, dx, dy, out: away }; }
+  if (still && !want && !grey && !wait && !own && !now.box && all.box) { const r = await audit(rc, all); if (r) { want = r.more; seen = r.E || P; } }
   else if (now.box || !still) aud = null;
   return { want, slow: idle > 2, P: seen, f: now.f, dx, dy, out: away };
 }
@@ -258,6 +261,34 @@ async function rim(rc, now) {
   const id = bits.at(c), all_ = strong(now.o), mine = all_.filter(i => bits.id[i] === id), d = { id: ++nid, x: c.x, y: c.y, s: c.s, cells: mine.length > 5 ? mine : all_, ring: true }; darts.push(d); if (own) { own = 0; accept++; d.hand = true; } else report('dart', d, rc);
   prev = rc; tries = idle = ringN = 0; ringC = []; told = false; aud = null; extra = []; spare = null; audAt = 0; audOk = false; return 1;
 }
+/* Vangnet: om de paar seconden het hele bord bekijken, los van alles wat hierboven is bijgehouden. Twee keer vergeleken met het
+   schone beeld van het lege bord en twee keer zonder. Zo komt ook een pijl boven die ongemerkt in het vergelijkingsbeeld terechtkwam,
+   en blijft de app nooit wachten op pijlen die allang uit het bord zijn. force = speler tikte op Kijk opnieuw. */
+const swStop = () => { sw = null; swOld = []; swNone = 0; swAt = performance.now() + 2500; };
+async function sweep(rc, now, img, dx, dy) {
+  if (!sw) sw = { rc, a: job(rc, clean, null), b: job(rc, null, null), n: 0 };
+  const s = sw; await pass(s.n % 2 ? s.b : s.a, s.n >> 1); if (++s.n < 4) return { more: force > 0 };
+  sw = null; const A = peaks(s.a, .15), B = peaks(s.b, .15), k = force ? .22 : .32, at = p => (near(p, B, 5) || { s: 0 }).s, t = performance.now();
+  /* bord leeg terwijl er nog pijlen geteld staan */
+  if (darts.length || wait) {
+    const none = !B.some(p => p.s > .3) && (grey || !A.some(p => p.s > .2)) && darts.every(d => share(d.cells, i => now.o[i]) > .3);
+    swNone = none ? swNone + 1 : 0;
+    if (swNone > 1) { const had = darts.length; darts = []; cands = []; gone = idle = 0; wait = grey = told = false; ref = prev = clean = s.rc; armed = true; lates = []; aud = null; extra = []; spare = null; todo = []; force = 0; swStop(); send('clear', { had }); say('ready'); return { more: true, P: [] }; }
+    if (none) { swAt = 0; return { more: true, P: B }; }
+  }
+  /* pijl in het bord die niet geteld is */
+  const L_ = accept > darts.length && !wait ? A.filter(p => p.s > k && at(p) > (force ? .12 : .2) && !near(p, darts, 9)).concat(grey ? B.filter(p => p.s > .42 && !near(p, darts, 9) && !near(p, A, 5)) : []) : [], twice = L_.filter(p => near(p, swOld, 2.5));
+  if (twice.length) {
+    for (const c of twice.slice(0, accept - darts.length)) { const d = { id: ++nid, x: c.x, y: c.y, s: c.s, cells: body(s.rc, c) }; darts.push(d); if (own) { own = 0; accept++; d.hand = true; } else report('dart', d, s.rc, { late: true, vague: true, via: 'ronde' }); }
+    prev = rc; cands = []; aud = null; extra = []; spare = null; force = 0; swStop(); send('swept', { n: twice.length }); return { more: true, P: A };
+  }
+  swOld = L_; if (L_.length) { swAt = 0; return { more: true, P: A }; }
+  if (force) { force = 0; send('swept', { n: 0 }); } swAt = t + 6000; return { more: false };
+}
+/* vakjes van de pijl: wat bij deze punt afwijkt van het lege bord */
+const body = (rc, c) => { const m = V.change(rc, clean).o, bits = pieces(m), k = bits.at(c), o = k ? strong(m).filter(i => bits.id[i] === k) : []; return o.length > 9 && o.length < 1400 ? o : disc(c); };
+/* vakjes rond een punt, als de omtrek van de pijl zelf niet bekend is */
+const disc = p => { const M = N / 4, X = Math.round((p.x * V.RP + N / 2) / 4), Y = Math.round((p.y * V.RP + N / 2) / 4), o = []; for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (x * x + y * y < 11 && X + x >= 0 && Y + y >= 0 && X + x < M && Y + y < M) o.push((Y + y) * M + X + x); return o; };
 async function audit(rc, all) {
   const t = performance.now(); if (!aud) { if (t < audAt) return { more: !audOk }; const bits = pieces(all.m); if (!bits.all.length) return null; aud = { bits, j: job(rc, ref, bits.all) }; }
   const A = aud; await pass(A.j, A.j.n); if (A.j.n < 4) return { more: !audOk };
@@ -283,13 +314,14 @@ async function second(quiet) {
   const { d, j, rest } = todo[0]; if (!darts.includes(d) || d.hand || d.away) { todo.shift(); return; }
   if (j.n < 4) { if (quiet && d === darts[darts.length - 1]) j.rc = prev; await pass(j, j.n); if (j.n < 4) return; }
   todo.shift(); const P = peaks(j, LOW).filter(p => { const q = near(p, rest, 6); return !q || (p.s > SURE && Math.hypot(p.x - q.x, p.y - q.y) > 2.5); }), c = P[0], here = near(d, P, 5); if (!c || (here && here !== c && c.s < 1.1 * here.s)) return;
-  const a = V.scoreAt(d.x, d.y, G), b = V.scoreAt(c.x, c.y, G), v = vague(P); d.x = c.x; d.y = c.y; d.s = c.s; aud = null;
-  if (a.m !== b.m || a.n !== b.n) report('fix', d, j.rc, { vague: v, alt: v ? alts(P, c) : [] });
+  const a = V.scoreAt(d.x, d.y, G), b = V.scoreAt(c.x, c.y, G), v = vague(P), other = a.m !== b.m || a.n !== b.n; if (other && b.edge < 1.2 && Math.hypot(d.x - c.x, d.y - c.y) < 5) return; /* net over de draad: te krap om te verbeteren */
+  d.x = c.x; d.y = c.y; d.s = c.s; aud = null;
+  if (other) report('fix', d, j.rc, { vague: v, alt: v ? alts(P, c) : [] });
 }
 /* uitlijning bijstellen op een leeg bord */
 function tune(img, dx, dy) {
   const h = V.reframe(H, -dx, -dy, 1), l = { ...L, cx: L.cx + dx, cy: L.cy + dy }, f = V.fineFit(img, h, l, G); if (!f) return;
-  if (f.quality > .12 && f.quality > q0 * .7 && f.shift < 14) { H = f.H; L = f.L; map = V.rectMap(H, L); base = img; q0 = Math.max(q0 * .9, f.quality); sick = 0; ref = prev = V.rectify(img, map); send('tuned', { H, L, shift: f.shift, q: f.quality }); }
+  if (f.quality > .12 && f.quality > q0 * .7 && f.shift < 14) { H = f.H; L = f.L; map = V.rectMap(H, L); base = img; q0 = Math.max(q0 * .9, f.quality); sick = 0; ref = prev = clean = V.rectify(img, map); sw = null; send('tuned', { H, L, shift: f.shift, q: f.quality }); }
   else if (++sick >= 2) { sick = 0; send('moved'); }
 }
 function thumb(rc, x, y) { const S = 168, o = new Uint8ClampedArray(S * S * 4), X = Math.round(x * V.RP + N / 2) - S / 2, Y = Math.round(y * V.RP + N / 2) - S / 2; for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const u = X + i, v = Y + j, k = (j * S + i) * 4, q = (v * N + u) * 3, in_ = u >= 0 && v >= 0 && u < N && v < N; for (let c = 0; c < 3; c++) o[k + c] = in_ ? rc[q + c] : 40; o[k + 3] = 255; } return o; }
@@ -306,6 +338,7 @@ onmessage = async e => {
     else if (d.type === 'watch') { gainUp = 1; H = d.H; L = d.L; G = d.G; map = V.rectMap(H, L); wait = false; accept = 3; reset(); send('watching'); }
     else if (d.type === 'accept') { accept = darts.length + Math.max(0, d.left); if (d.wait !== undefined) wait = d.wait; }
     else if (d.type === 'hand') { const q = darts.find(x => x.id === d.id); if (q) q.hand = true; } /* speler heeft deze pijl zelf verbeterd: niet meer aankomen */
+    else if (d.type === 'again') { force = 1; sw = null; swOld = []; swNone = 0; swAt = 0; } /* Kijk opnieuw */
     else if (d.type === 'own') own = d.miss ? 0 : performance.now() + 2500; /* speler voerde zelf een pijl in: een punt die nu opduikt hoort daarbij */
     else if (d.type === 'frame') { const t = performance.now(), m = wrap(d); if (!ref) gainUp = boost(m); const r = map ? await look(lift(m, gainUp), d.still) : {}; send('looked', { ...r, st: d.still, n: darts.length, ms: performance.now() - t }); }
   } catch (x) { send('error', { at: d.type, text: String(x && x.message || x) }); }

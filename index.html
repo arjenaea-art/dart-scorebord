@@ -42,7 +42,7 @@ button[aria-pressed=true],button[aria-selected=true]{background:var(--ink);color
 fieldset{border:0;margin:0;padding:0}legend{padding:0;margin-bottom:8px;font-weight:700;color:var(--dim)}
 .seg{display:flex;gap:6px;flex-wrap:wrap}.seg button{flex:1 1 0;min-width:44px;padding:0 8px}#fVoice button{flex:1 1 auto;padding:0 12px}
 .seg.big button{font:800 32px/1 var(--num);font-stretch:75%;min-height:60px}
-#fGame{display:grid;grid-template-columns:repeat(3,1fr)}#fGame button{min-height:56px;font:800 19px/1.05 var(--num);font-stretch:75%}
+#fGame,#fTrain{display:grid;grid-template-columns:repeat(3,1fr)}#fOne{display:grid;grid-template-columns:repeat(7,1fr)}#fOne button{font:700 18px/1 var(--num);font-stretch:75%;padding:0}#fGame button,#fTrain button{min-height:56px;font:800 19px/1.05 var(--num);font-stretch:75%}
 #names{display:grid;gap:8px;margin-top:8px}
 #inst{background:var(--pan);padding:16px;clip-path:var(--cut);display:grid;gap:10px}#inst[hidden]{display:none}#inst h2{font-size:24px}#inst svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;vertical-align:-3px}.foot{display:flex;gap:16px;align-items:center;justify-content:space-between}.foot a{color:var(--dim);padding:12px 0}
 #names div{position:relative}#names div::before{content:"";position:absolute;left:0;top:0;bottom:0;width:8px;background:var(--c)}
@@ -57,6 +57,11 @@ fieldset{border:0;margin:0;padding:0}legend{padding:0;margin-bottom:8px;font-wei
     <div id="inst" hidden><h2 id="instT"></h2><p id="instP"></p><button type="button" id="instB" class="go"></button></div>
     <button type="button" id="resume" class="go" style="background:var(--mint);color:#04213a" hidden>Ga verder met vorige partij</button>
     <fieldset><legend>Spel</legend><div id="fGame" class="seg"></div><p class="hint" id="help" style="margin-top:8px"></p></fieldset>
+    <fieldset><legend>Training</legend><div id="fTrain" class="seg"></div><p class="hint" id="help2" style="margin-top:8px"></p></fieldset>
+    <fieldset data-only="dbl"><legend>Welke dubbels</legend><div class="seg" id="fMode"><button type="button" data-v="rond">1 tot bull</button><button type="button" data-v="mix">Door elkaar</button><button type="button" data-v="een">Eén dubbel</button></div></fieldset>
+    <fieldset data-only="dbl" data-if="een"><legend>Dubbel</legend><div class="seg" id="fOne"></div></fieldset>
+    <fieldset data-only="fin"><legend>Finishes</legend><div class="seg" id="fRange"><button type="button" data-v="a">Tot 60</button><button type="button" data-v="b">61-100</button><button type="button" data-v="c">101-170</button><button type="button" data-v="d">Alles</button></div></fieldset>
+    <fieldset data-only="dbl gem fin" data-if="tel"><legend>Aantal beurten</legend><div class="seg" id="fTurns"><button type="button" data-v="20">20</button><button type="button" data-v="30">30</button><button type="button" data-v="50">50</button><button type="button" data-v="100">100</button></div></fieldset>
     <fieldset data-only="x01"><legend>Beginnen op</legend><div class="seg big" id="fStart"><button type="button" data-v="301">301</button><button type="button" data-v="501">501</button><button type="button" data-v="701">701</button></div></fieldset>
     <fieldset data-only="high"><legend>Beurten per speler</legend><div class="seg" id="fRounds"><button type="button" data-v="5">5</button><button type="button" data-v="7">7</button><button type="button" data-v="10">10</button></div></fieldset>
     <fieldset><legend>Spelers</legend><div class="seg" id="fCount"><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button></div><div id="names"></div><p class="hint" style="margin-top:8px">Vul je naam in: statistieken worden per naam bewaard.</p></fieldset>
@@ -104,7 +109,7 @@ fieldset{border:0;margin:0;padding:0}legend{padding:0;margin-bottom:8px;font-wei
 #stat{display:flex;align-items:center;gap:10px;background:var(--pan);min-height:44px;font-size:17px;font-weight:700;line-height:1.15;padding:0 12px 0 40px;position:relative;clip-path:var(--cut);overflow:hidden}
 #stat span{flex:1}#stat::before{content:"";position:absolute;left:14px;top:50%;width:14px;height:14px;margin-top:-7px;background:#6c77c9;transform:rotate(45deg)}
 #stat.ok::before{background:var(--mint)}#stat.busy::before{background:var(--amb)}#stat.bad::before{background:var(--hot)}#stat.take{background:var(--ink);color:var(--deep)}#stat.take::before{background:var(--hot)}
-#stat .see{display:flex;gap:5px;align-items:center;font-size:14px;font-weight:600;white-space:nowrap}#stat .see i{width:9px;height:20px;background:currentColor;opacity:.22;clip-path:polygon(50% 0,100% 35%,65% 45%,65% 100%,35% 100%,35% 45%,0 35%)}#stat .see i.on{opacity:1;background:var(--mint)}#stat.take .see i.on{background:var(--hot)}
+#stat .see{display:flex;gap:5px;align-items:center;font-size:14px;font-weight:600;white-space:nowrap}#stat .see i{width:9px;height:20px;background:currentColor;opacity:.22;clip-path:polygon(50% 0,100% 35%,65% 45%,65% 100%,35% 100%,35% 45%,0 35%)}#stat .see i.on{opacity:1;background:var(--mint)}#stat.take .see i.on{background:var(--hot)}#stat .re{flex:none;width:44px;min-height:44px;margin-right:-8px;padding:10px;background:none;clip-path:none;color:inherit}#stat .re svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.4}
 #stat.ok::after{content:"";position:absolute;left:0;bottom:0;width:22%;height:3px;background:var(--mint);animation:scan 2.4s linear infinite}@keyframes scan{from{transform:translateX(-100%)}to{transform:translateX(560%)}}
 #pane{position:relative;min-height:0;display:grid}
 #keys{display:grid;grid-template-rows:auto 1fr;gap:4px;min-height:0}
@@ -116,6 +121,7 @@ fieldset{border:0;margin:0;padding:0}legend{padding:0;margin-bottom:8px;font-wei
 #tabs{display:grid;grid-template-columns:repeat(3,1fr) auto auto;gap:4px;padding-bottom:4px}
 #tabs button{padding:0 11px}@media(max-width:360px){#tabs button{padding:0 6px}}#next.hot{background:var(--hot);color:#fff}
 #say{position:fixed;left:50%;top:58%;transform:translateX(-50%);z-index:19;background:#fff;color:var(--deep);padding:14px 22px;font:800 28px/1.08 var(--num);font-stretch:75%;text-align:center;max-width:92vw;width:max-content;clip-path:var(--cut)}
+#bar{grid-row:1}#hero{grid-row:2}#others{grid-row:3}#turn{grid-row:4}#stat{grid-row:5}#pane{grid-row:6}#tabs{grid-row:7}
 @media (max-height:600px) and (orientation:portrait){#game{grid-template-rows:auto minmax(96px,1fr) auto auto auto minmax(162px,1fr) auto}#mods button{min-height:34px}#stat{min-height:36px}#turn button,#sum{min-height:50px}#nums button{min-height:27px}#nums{grid-auto-rows:minmax(27px,1fr)}}
 @media (orientation:landscape) and (max-height:620px){
   #game{grid-template:auto minmax(0,1fr) auto auto auto/1.12fr 1fr}
@@ -178,7 +184,7 @@ fieldset{border:0;margin:0;padding:0}legend{padding:0;margin-bottom:8px;font-wei
 #done>div{max-width:820px;margin:auto;display:grid;gap:14px}
 #done h2{font-size:clamp(52px,16vw,120px);font-weight:900;line-height:.88;overflow-wrap:anywhere;margin-bottom:10px}
 </style>
-<section id="done" hidden><div><h2 id="winner"></h2><div id="sb"></div><button type="button" class="go" id="again">Revanche</button><button type="button" id="doneStats">Alle statistieken en heatmap</button><button type="button" id="fresh">Nieuwe partij</button></div></section>
+<section id="done" hidden><div><h2 id="winner"></h2><div id="sb"></div><button type="button" class="go" id="again">Nog een keer</button><button type="button" id="doneStats">Alle statistieken en heatmap</button><button type="button" id="fresh">Nieuwe partij</button></div></section>
 
 <style>
 #stats{position:fixed;inset:0;z-index:15;overflow-y:auto;overflow-x:clip;background:var(--g);overscroll-behavior:contain}

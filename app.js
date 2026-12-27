@@ -7,23 +7,26 @@
   const COL = S.COL;
 
   /* ---------- instellingen ---------- */
-  const set = { game: 'x01', start: 501, count: 2, legs: 2, out: 'double', rounds: 7, voice: 'ref', names: ['Speler 1', 'Speler 2', 'Speler 3', 'Speler 4'], ...(load().set || {}) };
+  const set = { game: 'x01', start: 501, count: 2, legs: 2, out: 'double', rounds: 7, turns: 20, dmode: 'rond', one: 20, range: 'd', voice: 'ref', names: ['Speler 1', 'Speler 2', 'Speler 3', 'Speler 4'], ...(load().set || {}) };
   if (!G.NAMES[set.game]) set.game = 'x01';
   if (!load().caller) { if (set.voice !== 'off') set.voice = 'ref'; store({ set, caller: true }); } /* nieuwe omroeper een keer voorzetten */
   if (!['ref', 'nl', 'en', 'off'].includes(set.voice)) set.voice = 'ref';
   const caller = () => set.voice === 'ref';
   let st = null, past = [], tab = 'board', mod = 1, sel = -1, timer = 0, thumbs = {}, serial = 0, live = [];
-  const HELP = { x01: 'Speel terug naar precies 0.', cricket: 'Gooi 15 tot 20 en bull elk drie keer. Daarna tellen ze als punten.', clock: 'Raak 1 tot 20 op volgorde, daarna bull.', shanghai: 'Zeven rondes, ronde 3 gooi je op 3. Enkel, dubbel en triple in een beurt wint direct.', bob: 'Dubbels trainen. Begin met 27, mis je alles dan gaat het dubbel eraf.', high: 'Wie gooit de meeste punten in een paar beurten?' };
-  const FIELDS = [['fGame', 'game'], ['fStart', 'start'], ['fCount', 'count'], ['fLegs', 'legs'], ['fOut', 'out'], ['fRounds', 'rounds'], ['fVoice', 'voice']];
+  const HELP = { x01: 'Speel terug naar precies 0.', cricket: 'Gooi 15 tot 20 en bull elk drie keer. Daarna tellen ze als punten.', clock: 'Raak 1 tot 20 op volgorde, daarna bull.', shanghai: 'Zeven rondes, ronde 3 gooi je op 3. Enkel, dubbel en triple in een beurt wint direct.', bob: 'Dubbels trainen. Begin met 27, mis je alles dan gaat het dubbel eraf.', high: 'Wie gooit de meeste punten in een paar beurten?',
+    dbl: 'Drie pijlen op elk dubbel. Je ziet hoeveel procent raak is.', gem: 'Gooi zo veel mogelijk punten. Je ziet je gemiddelde over alle beurten.', fin: 'Elke beurt een andere finish. Gooi hem uit in drie pijlen.' };
+  const FIELDS = [['fGame', 'game'], ['fStart', 'start'], ['fCount', 'count'], ['fLegs', 'legs'], ['fOut', 'out'], ['fRounds', 'rounds'], ['fVoice', 'voice'], ['fTrain', 'game'], ['fTurns', 'turns'], ['fMode', 'dmode'], ['fOne', 'one'], ['fRange', 'range']];
   function drawSetup() {
     for (const [id, k] of FIELDS) for (const b of $(id).querySelectorAll('[data-v]')) b.setAttribute('aria-pressed', String(set[k]) === b.dataset.v);
-    for (const b of document.querySelectorAll('[data-only]')) b.hidden = b.dataset.only !== set.game;
-    $('help').textContent = HELP[set.game];
+    for (const b of document.querySelectorAll('[data-only]')) b.hidden = !b.dataset.only.split(' ').includes(set.game) || (b.dataset.if === 'een' && set.dmode !== 'een') || (b.dataset.if === 'tel' && set.game === 'dbl' && set.dmode === 'rond');
+    const tr = G.TRAIN.includes(set.game); $('help').textContent = tr ? '' : HELP[set.game]; $('help2').textContent = tr ? HELP[set.game] : '';
     if ($('names').children.length !== set.count)
       $('names').innerHTML = Array.from({ length: set.count }, (_, i) => `<div style="--c:${COL[i]}"><input id="name${i}" aria-label="Naam speler ${i + 1}" maxlength="14" autocomplete="off" value="${esc(set.names[i])}"></div>`).join('');
     const s = load(); $('resume').hidden = !(s.st && s.st.players && s.st.winner === null && !s.st.tie); 
   }
-  $('fGame').innerHTML = Object.entries(G.NAMES).map(([k, n]) => `<button type="button" data-v="${k}">${esc(n)}</button>`).join('');
+  const pick = L => L.map(([k, n]) => `<button type="button" data-v="${k}">${esc(n)}</button>`).join('');
+  $('fGame').innerHTML = pick(Object.entries(G.NAMES).filter(q => !G.TRAIN.includes(q[0]))); $('fTrain').innerHTML = pick(G.TRAIN.map(k => [k, G.NAMES[k]]));
+  $('fOne').innerHTML = pick([...Array.from({ length: 20 }, (_, i) => [i + 1, 'D' + (i + 1)]), [25, 'Bull']]);
   for (const [id, k] of FIELDS) $(id).addEventListener('click', e => {
     const v = e.target.dataset.v; if (!v) return; set[k] = /^\d+$/.test(v) ? +v : v; store({ set }); drawSetup(); if (id === 'fVoice') testVoice();
   });
@@ -93,10 +96,12 @@
   const over = () => st.winner !== null || st.tie;
   const seeing = () => eye.on && eye.watching;
 
-  const gameOn = () => { if (st && !st.on) { st.on = true; if (caller() && !st.darts.length) speak(['start']); } };
+  const gameOn = () => { if (st && !st.on) { st.on = true; const c = target(); if (!st.darts.length && (caller() || c.length)) speak([...(caller() ? ['start'] : []), ...c]); } };
+  /* training: wat er nu gegooid moet worden, voor de stem */
+  const target = () => { const g = st.cfg.game; if (g === 'dbl') return words(E.label({ m: 2, n: st.goal })); if (g !== 'fin') return []; const f = E.finish(st.goal, 3, 'double'); return ['nog', st.goal, ...(f || []).flatMap(words)]; };
   function begin(withCam) {
     const names = set.names.slice(0, set.count).map((n, i) => n.trim() || `Speler ${i + 1}`);
-    st = G.create({ game: set.game, start: set.start, out: set.out, legs: set.game === 'x01' ? set.legs : 1, rounds: set.rounds, names }); st.rec = D.start(st); past = []; sel = -1; thumbs = {}; save();
+    st = G.create({ game: set.game, start: set.start, out: set.out, legs: set.game === 'x01' ? set.legs : 1, rounds: G.TRAIN.includes(set.game) ? set.turns : set.rounds, ...(set.game === 'dbl' ? { mode: set.dmode, one: set.one } : set.game === 'fin' ? { range: set.range } : {}), names }); st.rec = D.start(st); past = []; sel = -1; thumbs = {}; save();
     show('game'); unlock(); setTab(withCam ? 'board' : 'keys'); draw(); wake();
     if (withCam) startCam(); else { gameOn(); setWait(); }
   }
@@ -115,18 +120,21 @@
   function after() {
     const t = G.turn(st), p = st.players[st.cur], last = st.darts[st.darts.length - 1], x = st.cfg.game === 'x01';
     if (t.status === 'win') { const end = p.legs + 1 >= st.cfg.legs ? 'match' : 'leg'; speak(x ? (caller() ? [t.total, 'uit' + end, who(st.cur)] : [t.total, 'uit', who(st.cur), end]) : caller() ? ['uitmatch', who(st.cur)] : [who(st.cur), 'match']); toast((x ? 'Uit! ' : 'Gewonnen! ') + p.name); }
-    else if (t.status === 'bust') { speak(['bust']); toast('Te veel, score blijft ' + t.from); }
-    else if (last) speak(st.cfg.game === 'cricket' || st.cfg.game === 'clock' ? words(E.label(last)) : [last.m || t.total ? t.total : 'mis']);
+    else if (t.status === 'out') { speak([t.total, 'uit']); toast('Uit!'); }
+    else if (t.status === 'bust') { speak(['bust']); toast(x ? 'Te veel, score blijft ' + t.from : 'Te veel'); }
+    else if (last) speak(['cricket', 'clock', 'dbl'].includes(st.cfg.game) ? words(E.label(last)) : [last.m || t.total ? t.total : 'mis']);
     if (t.status !== 'open') timer = seeing() ? setTimeout(function idle() { if (!seeing() || !eye.count) commit(); else timer = setTimeout(idle, 1500); }, 4500) : setTimeout(commit, 2600);
     save(); draw();
   }
   function commit() {
     clearTimeout(timer); sel = -1; if (!st || over()) return;
-    const wasX = st.cfg.game === 'x01', by = st.cur, darts = st.darts, t = G.turn(st), leg = st.leg; keep(); st = G.commit(st); D.turn(st.rec, st, by, darts, t); save(); if (over() || st.leg !== leg) D.put(st.rec);
+    const wasX = st.cfg.game === 'x01', by = st.cur, darts = st.darts, t = G.turn(st), leg = st.leg, was = st.goal, round = st.round; keep(); st = G.commit(st); D.turn(st.rec, st, by, darts, t); save(); if (over() || st.leg !== leg) D.put(st.rec);
     if (over()) { finish(); return; }
     const p = st.players[st.cur], f = wasX ? E.finish(p.rem, 3, st.cfg.out) : null;
     if (st.lastLeg) toast(`${st.players[st.lastLeg.p].name} wint de leg in ${st.lastLeg.darts} pijlen`, 3500);
-    if (f) speak([who(st.cur), 'nog', p.rem, ...f.flatMap(words)], true); else if (st.players.length > 1) speak([who(st.cur)], true);
+    if (f) speak([who(st.cur), 'nog', p.rem, ...f.flatMap(words)], true);
+    else if (G.TRAIN.includes(st.cfg.game)) { const n = st.players.length > 1, c = n || (st.round !== round && (st.goal !== was || st.cfg.game === 'fin')) ? target() : []; if (n || c.length) speak([...(n ? [who(st.cur)] : []), ...c], true); }
+    else if (st.players.length > 1) speak([who(st.cur)], true);
     draw();
   }
   function undo() { clearTimeout(timer); if (!past.length) return; st = JSON.parse(past.pop()); sel = -1; save(); show('game'); draw(); }
@@ -135,7 +143,7 @@
   function finish() {
     $('say').hidden = true; const P = st.players;
     $('done').style.setProperty('--c', st.tie ? 'var(--sky)' : COL[st.winner]); $('winner').textContent = st.tie ? 'Gelijkspel' : P.length < 2 ? (st.cfg.game === 'x01' ? 'Uitgegooid' : 'Klaar') : P[st.winner].name + ' wint';
-    $('sb').innerHTML = (st.cfg.game === 'x01' ? '' : `<p style="font-size:20px;margin-bottom:8px">${P.map((p, i) => esc(p.name) + ' ' + esc(G.view({ ...st, cur: -1 }, i).big)).join(', ')}</p>`) + S.compare(st.rec); show('done');
+    $('sb').innerHTML = (st.cfg.game === 'x01' || G.TRAIN.includes(st.cfg.game) ? '' : `<p style="font-size:20px;margin-bottom:8px">${P.map((p, i) => esc(p.name) + ' ' + esc(G.view({ ...st, cur: -1 }, i).big)).join(', ')}</p>`) + S.compare(st.rec); show('done');
   }
 
   /* ---------- scherm ---------- */
@@ -152,7 +160,7 @@
   function goals() {
     const g = st.cfg.game, t = G.turn(st); if (t.status !== 'open') return [];
     if (g === 'x01') { const f = E.finish(t.rem, t.left, st.cfg.out); return [f ? E.parse(f[0]).n : 20]; }
-    const v = G.view(st, st.cur); if (g === 'cricket') return G.CRICKET.filter((n, k) => v.marks[k] < 3); if (g === 'clock') return [+v.big || 25]; if (g === 'high') return [20]; return [st.round];
+    const v = G.view(st, st.cur); if (g === 'cricket') return G.CRICKET.filter((n, k) => v.marks[k] < 3); if (g === 'clock') return [+v.big || 25]; if (g === 'high' || g === 'gem') return [20]; if (g === 'dbl') return [st.goal]; if (g === 'fin') { const f = E.finish(t.rem, t.left, 'double'); return f ? [E.parse(f[0]).n] : []; } return [st.round];
   }
   function flash(d) { if (!d.m) return; const p = frame.querySelector(`path[data-n="${d.n}"]`); if (!p) return; p.classList.remove('hit'); void p.getBoundingClientRect(); p.classList.add('hit'); setTimeout(() => p.classList.remove('hit'), 1000); fresh = st ? st.darts.length - 1 : -1; }
   let fresh = -1; new ResizeObserver(() => { if (st) { layFrame(); light(); } }).observe($('hero'));
@@ -160,10 +168,10 @@
   function draw() {
     if (!st) return;
     const t = G.turn(st), n = st.players.length, g = st.cfg.game, x = g === 'x01';
-    $('info').textContent = x ? `${st.cfg.start}${st.cfg.legs > 1 ? `, leg ${st.leg}` : ''}` : G.NAMES[g];
+    $('info').textContent = x ? `${st.cfg.start}${st.cfg.legs > 1 ? `, leg ${st.leg}` : ''}` : G.NAMES[g] + (G.TRAIN.includes(g) ? ', ' + G.view(st, st.cur).sub2.toLowerCase() : '');
     const marks = v => v.marks ? `<div class="mk">${G.CRICKET.map((c, k) => `<span class="${v.marks[k] >= 3 ? 'shut' : ''}"><b>${c === 25 ? 'B' : c}</b>${MARK[Math.min(3, v.marks[k])] || '&nbsp;'}</span>`).join('')}</div>` : '';
     const legs = p => x && st.cfg.legs > 1 ? `<span class="legs" role="img" aria-label="${p.legs} van ${st.cfg.legs} legs">${Array.from({ length: st.cfg.legs }, (_, k) => `<i class="${k < p.legs ? 'w' : ''}"></i>`).join('')}</span>` : '';
-    { const i = st.cur, p = st.players[i], v = G.view(st, i), last = st.turns.filter(q => q.p === i).slice(-3).map(q => q.bust ? 'x' : q.scored).join(', '), chips = v.line && x && t.status === 'open' ? v.line.split(' ') : v.line ? [v.line] : [];
+    { const i = st.cur, p = st.players[i], v = G.view(st, i), last = g === 'fin' ? '' : st.turns.filter(q => q.p === i).slice(-3).map(q => q.bust ? 'x' : q.scored).join(', '), chips = v.line && (x || (g === 'fin' && v.line !== 'Kan niet meer')) && t.status === 'open' ? v.line.split(' ') : v.line ? [v.line] : [];
       $('hero').style.setProperty('--c', COL[i]);
       $('hero').querySelector('.in').innerHTML = `<div class="nm"><span>${esc(p.name)}</span>${legs(p)}</div><div class="rem${String(v.big).length > 3 ? ' w' : ''}">${esc(v.big)}</div>${marks(v)}<div class="ft"><div class="out">${chips.map(c => `<b>${esc(c)}</b>`).join('')}</div><div class="av">${esc(v.sub)}${last ? `<br>laatst ${esc(last)}` : ''}</div></div>`; }
     const O = st.players.map((_, k) => (st.cur + k) % n).slice(1); $('others').hidden = !O.length; $('others').dataset.n = O.length;
@@ -176,7 +184,7 @@
       b.setAttribute('aria-label', d ? `Pijl ${i + 1}: ${E.label(d)}, tik om te wijzigen` : `Pijl ${i + 1}`);
     }
     fresh = -1;
-    $('sum').innerHTML = sel >= 0 ? '<small>kies wat<br>het was</small>' : `${t.total}<small>deze beurt</small>`;
+    $('sum').innerHTML = sel >= 0 ? '<small>kies wat<br>het was</small>' : g === 'dbl' ? `${t.hits}<small>raak</small>` : `${t.total}<small>deze beurt</small>`;
     for (const b of $('mods').children) b.setAttribute('aria-pressed', +b.dataset.m === mod);
     $('nums').querySelector('[data-n="25"]').disabled = mod === 3;
     $('next').classList.toggle('hot', t.status !== 'open'); $('undo').disabled = !past.length; { const off = mute || set.voice === 'off'; if ($('mute').dataset.s !== String(off)) { $('mute').dataset.s = off; $('mute').innerHTML = off ? ICON.off : ICON.on; $('mute').setAttribute('aria-label', off ? 'Stem staat uit' : 'Stem staat aan'); } }
@@ -198,7 +206,7 @@
   });
   $('turn').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; const i = +b.dataset.i; clearTimeout(timer); sel = sel === i ? -1 : i; if (sel >= 0 && tab === 'cam') setTab('keys'); draw(); });
   $('miss').addEventListener('click', () => dart({ m: 0, n: 0 }));
-  $('next').addEventListener('click', () => { if (seeing()) setWait(true); commit(); });
+  $('next').addEventListener('click', () => { if (seeing() && eye.count) setWait(true); commit(); }); /* niets in het bord: meteen door, niet wachten op leeghalen */
   $('undo').addEventListener('click', undo);
   $('mute').addEventListener('click', () => { if (set.voice === 'off') { set.voice = 'ref'; mute = false; store({ set }); } else mute = !mute; if (mute) for (const s of playing) try { s.stop(); } catch { /* al klaar */ } if (!mute) unlock().then(() => speak([180])); draw(); });
   $('quit').addEventListener('click', () => { clearTimeout(timer); stopCam(); save(); if (!over()) D.put(st.rec); show('setup'); drawSetup(); });
@@ -211,7 +219,7 @@
   $('doneStats').addEventListener('click', () => S.show({ id: st.rec.id, only: true }));
   $('resume').addEventListener('click', () => { const o = load(); if (!o.st) return; st = o.st; if (!st.cfg.game) st.cfg.game = 'x01'; if (!st.rec) st.rec = D.start(st); past = o.past || []; show('game'); unlock(); setTab(o.cam ? 'board' : 'keys'); draw(); wake(); if (o.cam) startCam(); });
   async function wake() { try { await navigator.wakeLock.request('screen'); } catch { /* niet toegestaan: scherm kan uitgaan */ } }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && st && st.rec && !over() && !$('game').hidden) D.put(st.rec); if (document.visibilityState === 'visible' && st && !$('game').hidden) wake(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && st && st.rec && !over() && !$('game').hidden) D.put(st.rec); if (document.visibilityState === 'visible' && st && !$('game').hidden) { wake(); if (eye.on) { eye.seenAt = Math.min(eye.seenAt || 0, performance.now() - 1000); if (eye.out) eye.sent = Math.max(eye.sent, performance.now() - 5000); if (video.paused) video.play().catch(() => {}); } } });
 
   /* vraag bij twijfel */
   function drawAsk() {
@@ -239,7 +247,8 @@
   const tell = (m, t) => { if (eye.w) eye.w.postMessage(m, t || []); };
   function heard(m) {
     if (m.type === 'load') { eye.part = m.part; guide(); }
-    else if (m.type === 'loaded') { eye.ready = true; guide(); drawStatus(); }
+    else if (m.type === 'loaded') { eye.ready = true; if (eye.back && eye.b && !eye.cal) { eye.back = false; watch(); } guide(); drawStatus(); }
+    else if (m.type === 'swept') { if (eye.asked && !m.n) toast('Geen nieuwe pijl gevonden. Mist er een? Tik de score zelf in.', 3500); eye.asked = false; }
     else if (m.type === 'found') { eye.out = null; if (eye.cal && m.id === eye.calId) found(m.r); }
     else if (m.type === 'state') { eye.state = m.state; drawStatus(); }
     else if (m.type === 'looked') { eye.out = null; eye.want = m.want; eye.slow = m.slow; eye.ms = m.ms; live = m.P || []; if (m.n !== eye.count) { eye.count = m.n; drawStatus(); } eye.looks = (eye.looks || 0) + 1; eye.f = m.f; eye.count = m.n; if (tab === 'cam') drawWire(); if (m.want && !m.slow && eye.run) next(0); }
@@ -281,17 +290,39 @@
   function drawStatus() {
     const s = $('stat'); let t = 'Camera uit', c = 'off';
     if (eye.fail) { t = eye.fail; c = 'bad'; } else if (eye.on && !eye.ready) { t = 'Herkenning laden ' + Math.round(eye.part * 100) + '%'; c = 'busy'; }
-    else if (eye.watching) { t = TXT[eye.state] || 'Bord bekijken'; c = eye.state === 'ready' ? 'ok' : eye.state === 'full' || eye.state === 'removing' ? 'take' : 'busy'; } else if (eye.on) { t = 'Camera uitlijnen'; c = 'busy'; }
-    const k = eye.watching ? eye.count || 0 : -1, h = `<span>${esc(t)}</span>${k < 0 ? '' : `<span class="see" style="flex:none" aria-label="${k} pijlen gezien">${[0, 1, 2].map(i => `<i class="${i < k ? 'on' : ''}"></i>`).join('')}${k} in bord</span>`}`;
+    else if (eye.down) { t = 'Camera start opnieuw'; c = 'busy'; } else if (eye.watching) { t = TXT[eye.state] || 'Bord bekijken'; c = eye.state === 'ready' ? 'ok' : eye.state === 'full' || eye.state === 'removing' ? 'take' : 'busy'; } else if (eye.on) { t = 'Camera uitlijnen'; c = 'busy'; }
+    const k = eye.watching ? eye.count || 0 : -1, h = `<span>${esc(t)}</span>${k < 0 ? '' : `<span class="see" style="flex:none" aria-label="${k} pijlen gezien">${[0, 1, 2].map(i => `<i class="${i < k ? 'on' : ''}"></i>`).join('')}${k} in bord</span><button type="button" class="re" aria-label="Kijk opnieuw naar het bord"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/></svg></button>`}`;
     if (s.dataset.h !== h) { s.dataset.h = h; s.innerHTML = h; } s.className = c;
   }
+  $('stat').addEventListener('click', e => { if (!e.target.closest('.re') || !eye.watching) return; eye.asked = true; eye.dirty = eye.want = true; tell({ type: 'again' }); toast('Ik kijk het hele bord na', 1500); });
   function camFail(e) {
     eye.on = false; eye.watching = false; leaveCal(); $('off').hidden = false; setTab('cam'); const n = e && e.name;
     $('offText').textContent = n === 'NotFoundError' ? 'Geen camera gevonden op dit apparaat.' : n === 'NotReadableError' ? 'Camera is bezet door een andere app. Sluit die en probeer opnieuw.'
       : 'Camera niet beschikbaar. Net toestemming gegeven? Tik dan nog eens. Werkt het niet? Open deze pagina in Safari of Chrome.'; drawStatus();
   }
+  /* Waakhond. Na een belletje, schermvergrendeling of appwissel kan de camera stilvallen of de herkenning gestopt zijn zonder dat de
+     browser dat meldt. Dan zelf herstarten: het bord, de stand en de getelde pijlen blijven staan. */
+  const freeze = why => { if (eye.down !== why) { eye.down = why; drawStatus(); } };
+  async function revive() {
+    if (eye.reviving || document.visibilityState === 'hidden') return; eye.reviving = true; eye.revived = performance.now();
+    try {
+      const old = eye.stream && eye.stream.getVideoTracks()[0], id = old && old.getSettings && old.getSettings().deviceId; if (eye.stream) eye.stream.getTracks().forEach(t => t.stop());
+      eye.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(id ? { deviceId: { ideal: id } } : {}), facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
+      if (!eye.on) { eye.stream.getTracks().forEach(t => t.stop()); eye.stream = null; } else { video.srcObject = eye.stream; await video.play().catch(() => {}); eye.prev = null; eye.dirty = true; eye.black = eye.deadAt = 0; eye.seenAt = performance.now(); }
+    } catch (e) { if (e && e.name === 'NotAllowedError') camFail(e); } finally { eye.reviving = false; }
+  }
+  function guard(t0) {
+    const k = eye.stream && eye.stream.getVideoTracks()[0], dead = !k || k.readyState === 'ended' || k.muted || (eye.black && t0 - eye.black > 3000), ago = t0 - Math.max(eye.seenAt || 0, eye.revived || 0);
+    if (eye.reviving) return; if (!eye.seenAt) eye.seenAt = t0;
+    if (!dead) eye.deadAt = 0; else if (!eye.deadAt) eye.deadAt = t0;
+    if ((dead && t0 - eye.deadAt > 1200) || ago > 2500) { freeze('cam'); if (video.paused && !dead && !eye.nudged) { eye.nudged = true; eye.seenAt = t0 - 1200; video.play().catch(() => {}); } else if (t0 - (eye.revived || 0) > 4000) { eye.nudged = false; revive(); } }
+    else if (eye.down === 'cam' && !dead && t0 - eye.seenAt < 500) { eye.nudged = false; freeze(''); }
+    if (eye.out && t0 - eye.sent > (eye.out === 'look' ? 8000 : 25000)) { /* herkenning antwoordt niet meer */
+      eye.out = null; if (eye.w) eye.w.terminate(); eye.w = null; eye.back = eye.watching; eye.watching = false; worker(); drawStatus();
+    }
+  }
   async function startCam(next) {
-    store({ cam: true }); worker();
+    store({ cam: true }); eye.seenAt = eye.revived = 0; eye.down = ''; eye.back = false; worker();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return camFail();
     try {
       let pick = { facingMode: { ideal: 'environment' } };
@@ -299,8 +330,7 @@
       if (eye.stream) eye.stream.getTracks().forEach(t => t.stop());
       eye.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...pick, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
       video.srcObject = eye.stream; await video.play().catch(() => {}); eye.on = true; $('off').hidden = true;
-      const k = eye.stream.getVideoTracks()[0]; k.addEventListener('ended', () => { if (eye.on) camFail({ name: 'NotReadableError' }); });
-      calibrate(); if (!eye.run) { eye.run = true; loop(); }
+            calibrate(); if (!eye.run) { eye.run = true; loop(); }
     } catch (e) { camFail(e); }
   }
   function stopCam() {
@@ -355,9 +385,8 @@
     if (!eye.on) { eye.run = false; return; }
     const t0 = performance.now();
     try {
-      const [w, h] = dims();
+      const [w, h] = dims(); if (video.currentTime !== eye.gt) { eye.gt = video.currentTime; eye.seenAt = t0; } guard(t0);
       if (w && video.readyState >= 2 && eye.ready) {
-        if (eye.out && t0 - eye.sent > 20000) eye.out = null;
         if (eye.cal) {
           if (!eye.out && !eye.held && !eye.drag && !(eye.b && eye.b.q > .3 && t0 - eye.sent < 1500)) {
             const k = eye.fk = Math.min(1, 1280 / Math.max(w, h)), W = Math.round(w * k), Hh = Math.round(h * k), d = grab(0, 0, w, h, W, Hh); eye.out = 'find'; eye.sent = t0; tell({ type: 'find', id: eye.calId, w: W, h: Hh, buf: d.buffer }, [d.buffer]);
@@ -366,7 +395,7 @@
         else if (eye.watching && !$('game').hidden) {
           const c = eye.crop;
           if (video.currentTime !== eye.vt || t0 - (eye.sampled || 0) > 160) { /* alleen nieuwe beelden tellen */
-            const d = grab(c.x, c.y, c.w, c.h, eye.sw, eye.sh, tiny, tx), n = eye.sw * eye.sh, g = new Uint8Array(n), p = eye.prev; for (let i = 0, j = 0; i < n; i++, j += 4) g[i] = (d[j] + 2 * d[j + 1] + d[j + 2]) >> 2; eye.prev = g; eye.sampled = t0; eye.vt = video.currentTime; eye.calm = (eye.calm || 0) + 1;
+            const d = grab(c.x, c.y, c.w, c.h, eye.sw, eye.sh, tiny, tx), n = eye.sw * eye.sh, g = new Uint8Array(n), p = eye.prev; for (let i = 0, j = 0; i < n; i++, j += 4) g[i] = (d[j] + 2 * d[j + 1] + d[j + 2]) >> 2; eye.prev = g; { let s = 0; for (let i = 0; i < n; i += 7) s += g[i]; if (s / (n / 7) > 4) eye.black = 0; else if (!eye.black) eye.black = t0; } eye.sampled = t0; eye.vt = video.currentTime; eye.calm = (eye.calm || 0) + 1;
             if (p && p.length === n) {
               let m = 0, k = 0; for (let i = 0; i < n; i++) m += g[i] - p[i]; m /= n; for (let i = 0; i < n; i++) if (Math.abs(g[i] - p[i] - m) > 14) k++;
               eye.floor = eye.floor === undefined ? k : Math.min(k, eye.floor * .99 + k * .01 + .01);
