@@ -3,7 +3,7 @@
 importScripts('vision.js', 'ort.wasm.min.js');
 const V = self.Vision, N = V.RS;
 let nets = null, H = null, L = null, G = V.RINGS, map = null, base = null, ref = null, prev = null, state = '', q0 = 0, crop = null, busy = false;
-let darts = [], cands = [], gone = 0, accept = 3, wait = false, stuck = 0, idle = 0, sick = 0, own = 0, turnNo = 0, grey = false, told = false, tries = 0, gainUp = 1, armed = true, armBy = 0, lates = [], aud = null, audAt = 0, audOk = false, extra = [], spare = null, settle = 0, nid = 0, turns = 0, todo = [], ringN = 0, ringC = [], clean = null, sw = null, swAt = 0, swOld = [], swNone = 0, force = 0;
+let darts = [], cands = [], gone = 0, accept = 3, wait = false, stuck = 0, idle = 0, sick = 0, own = 0, turnNo = 0, grey = false, told = false, tries = 0, gainUp = 1, armed = true, armBy = 0, lates = [], aud = null, audAt = 0, audOk = false, extra = [], spare = null, settle = 0, nid = 0, turns = 0, todo = [], ringN = 0, ringC = [], clean = null, sw = null, swAt = 0, swOld = [], swNone = 0, force = 0, calImg = null, cal0 = null, early = [], tl = null, tlAt = 0, tlOld = [], odd = 0;
 const SURE = .3, MAYBE = .3, LOW = .12, TWIN = .38, VAGUE = .35, FAST = .4, MOVE = .45, MISS1 = .36, MISS2 = .3, SPARE = .27; /* hoe zeker het netwerk moet zijn */
 const FIT = [224, 96]; /* kleinste uitsnede en rand eromheen */
 const GREY = new Uint8Array(N * N * 3).fill(114);
@@ -118,7 +118,7 @@ async function tips(rc, rf, boxes, low = .3, ways = [0]) { const j = job(rc, rf,
 /* ---------- volgen ---------- */
 /* ref = leeg bord, prev = laatste stand (met de pijlen die al geteld zijn). Een nieuwe pijl is wat er sinds prev bijkwam.
    Los daarvan telt de app steeds na (audit): alles wat afwijkt van het lege bord nog eens bekijken, dus ook een gemiste pijl komt boven. */
-const reset = () => { darts = []; cands = []; gone = stuck = idle = turnNo = own = settle = 0; ref = prev = base = null; state = ''; grey = told = false; armed = true; lates = []; aud = null; extra = []; spare = null; audAt = 0; todo = []; ringN = 0; ringC = []; clean = sw = null; swOld = []; swNone = force = 0; swAt = performance.now() + 2500; };
+const reset = () => { darts = []; cands = []; gone = stuck = idle = turnNo = own = settle = 0; ref = prev = base = null; state = ''; grey = told = false; armed = true; lates = []; aud = null; extra = []; spare = null; audAt = 0; todo = []; ringN = 0; ringC = []; clean = sw = null; swOld = []; swNone = force = 0; swAt = performance.now() + 2500; early = []; tlStop(); };
 function near(a, list, lim) { let b = null, d = lim; for (const q of list) { const e = Math.hypot(a.x - q.x, a.y - q.y); if (e < d) { d = e; b = q; } } return b; }
 const strong = m => { const o = []; for (let i = 0; i < m.length; i++) if (m[i] === 1) o.push(i); return o; };
 /* losse plukken in het verschilbeeld. at(punt) = nummer van de pluk eronder, boxes = kaders eromheen (overlappende samen) */
@@ -150,8 +150,19 @@ async function look(img, still) {
   if (base) { const d = V.drift(img, base); if (d[2] > .55) [dx, dy] = d; }
   const rc = V.rectify(img, map, dx, dy);
   if (!ref) { /* begin: alleen starten met een leeg bord */
-    const P = await tips(rc, null, null, .4, [0, 1]);
-    if (P.length && ++stuck < 14) { if (stuck > 1) say('notempty'); return { want: true, slow: stuck > 1, P }; } /* blijft het zo, dan toch beginnen: wat er nu hangt telt niet mee */
+    let P = await tips(rc, null, null, .4, [0, 1]);
+    /* al gegooid voordat dit eerste beeld er was? vergelijken met het beeld van het uitlijnen, toen was het bord nog leeg */
+    let E = [], bits = null; if (cal0) { const ch = V.change(rc, cal0); if (ch.f < .2) { bits = pieces(ch.o); if (bits.all.length) E = (await tips(rc, cal0, bits.all, .24, [0, 1, 2, 3])).filter(p => p.s > .34 || near(p, P, 5)).slice(0, accept); } }
+    P = P.filter(p => !near(p, E, 6));
+    if (E.length && !P.length) {
+      if (!still || early.length !== E.length || !E.every(p => near(p, early, 2.5))) { early = E; return { want: true, P: E }; }
+      const M = N / 4, all_ = strong(V.change(rc, cal0).o); ref = rc.slice(); early = []; stuck = 0; base = img; q0 = 0;
+      for (const p of E) { const k = bits.at(p), own_ = k ? all_.filter(i => bits.id[i] === k) : [], d = { id: ++nid, x: p.x, y: p.y, s: p.s, cells: own_.length > 9 ? own_ : disc(p) }; darts.push(d); const zone = new Set(); for (const i of [...d.cells, ...disc(p)]) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) { const u = i % M + a, v = (i / M | 0) + b; if (u >= 0 && v >= 0 && u < M && v < M) zone.add(v * M + u); }
+        for (const i of zone) for (let j = 0; j < 4; j++) { const q = (((i / M | 0) * 4 + j) * N + (i % M) * 4) * 3; for (let c = 0; c < 12; c++) ref[q + c] = cal0[q + c]; } } /* leeg beeld = nu, met onder de pijlen het beeld van het uitlijnen */
+      clean = ref; prev = rc; settle = 0; send('clear', { first: true }); for (const d of darts) report('dart', d, rc, { late: true, vague: d.s < .5 }); say('ready'); return { want: true, P: E };
+    }
+    early = [];
+    if (P.length && ++stuck < 8) { if (stuck > 1) say('notempty'); return { want: true, slow: stuck > 1, P }; } /* blijft het zo, dan toch beginnen: wat er nu hangt telt niet mee */
     if (!still) return { want: true, P };
     stuck = 0; ref = prev = clean = rc; base = img; q0 = 0; tune(img, 0, 0); say('ready'); send('clear', { first: true }); return { want: false, P };
   }
@@ -169,7 +180,15 @@ async function look(img, still) {
   stuck = 0; const all = grey ? full : prev === ref ? now : V.change(rc, ref), quick = now.f < .045; /* quick: verandering zo klein als een pijl, dus geen arm of hand */
   /* zijn er pijlen uit het bord? de plek van de pijl is dan veranderd en lijkt weer op het lege bord */
   for (const d of darts) d.away = share(d.cells, i => now.o[i]) > .55 && (grey || share(d.cells, i => all.o[i] !== 1) > .6);
-  if (still && !grey && darts.some(d => d.away)) { const E = await tips(rc, ref, pieces(darts.some(d => d.ring) ? all.o : all.m).all, .28); for (const d of darts) if (d.away && near(d, E, 7)) d.away = false; } /* punt zit er nog: alleen bedekt of geraakt */
+  if (still && !grey && darts.some(d => d.away)) { const E = await tips(rc, ref, pieces(darts.some(d => d.ring) ? all.o : all.m).all, .28); const T = performance.now();
+    /* 'stays' = pijlen die er volgens het netwerk (punt) of volgens hun omtrek nog zitten */
+    const stays = darts.filter(d => !d.away || near(d, E, 7)), chg = d => share(d.cells, i => now.o[i]) > .55, only = stays.length < darts.length && stays.every(chg);
+    for (const d of darts) {
+      /* er zijn pijlen weg en bij elke andere is het beeld ook veranderd: een pijl van de volgende beurt zit op of over de oude plek.
+         Zit de punt nog op precies dezelfde plek, dan is het misschien een aangetikte pijl: langer wachten */
+      if (only && stays.includes(d)) { const p = near(d, E, 7); d.swap = d.swap || T; d.away = T - d.swap > (p && Math.hypot(p.x - d.x, p.y - d.y) < 2.5 ? 4000 : 1200); }
+      else { d.swap = 0; if (d.away && near(d, E, 7)) d.away = false; }
+    } } /* punt zit er nog: alleen bedekt of geraakt */
   const away = darts.filter(d => d.away).length, left = accept - darts.length;
   if (own && performance.now() > own && still && !away) { /* zelf ingevoerd en niet gezien: huidige stand is het nieuwe uitgangspunt */
     own = 0; const cells = strong(now.m); if (now.f > .0006) { darts.push({ id: ++nid, x: 999, y: 999, s: 0, cells }); accept++; } prev = rc; cands = []; aud = null; return { want: true, P: [], f: now.f };
@@ -187,7 +206,7 @@ async function look(img, still) {
       if (P.length && !(P[0].s > .58 && !(P[1] && P[1].s > .3 * P[0].s))) { await pass(j, 1); P = fresh(peaks(j, LOW)); if (still && !(P.length && near(P[0], cands, 5)) && (!P.length || vague(P) || P[0].s < .5)) { await pass(j, 2); await pass(j, 3); P = fresh(peaks(j, LOW * .8)); } }
     }
     const best = P[0];
-    if (best && !armed && vague(P)) { if (still) { ref = prev = rc; aud = null; } cands = []; P = []; } /* net na het leeghalen: hand of arm die nog weggaat */
+    if (best && !armed && vague(P)) { if (still) { prev = rc; aud = null; } cands = []; P = []; } /* net na het leeghalen: hand of arm die nog weggaat */
     else if (best) {
       /* duidelijk beeld: meteen melden. Anders moet de punt bij de volgende blik op dezelfde plek zitten */
       const again = near(best, cands, still ? 5 : 2);
@@ -206,11 +225,11 @@ async function look(img, still) {
       } else { if (!cands.length) tries = 0; cands = P; }
     } else cands = [];
     if (still) {
-      if (!now.box || now.f < .0006 || performance.now() > armBy) armed = true; else if (!armed && !P.length) { ref = prev = rc; idle = 0; aud = null; }
+      if (!now.box || now.f < .0006 || performance.now() > armBy) armed = true; else if (!armed && !P.length) { prev = rc; idle = 0; aud = null; }
       if (now.box && !P.length && prev !== rc && now.f > .0004) { /* wel iets nieuws, maar geen pijlpunt */
-        if (++idle > 7) { if (now.f > .002 && !told) { told = true; send('unsure', {}); } prev = rc; if (!darts.length) ref = rc; idle = 0; aud = null; }
+        if (++idle > 7) { if (now.f > .002 && !told) { told = true; send('unsure', {}); } prev = rc; idle = 0; aud = null; tlAt = 0; } /* leeg beeld laten staan: de bordtelling kijkt er nog een keer naar */
       } else if (!now.box && now.ring > 3) idle = 0; /* iets in de zwarte ring: eerst bekijken, niet wegmengen */
-      else if (!now.box) { idle = 0; if (!darts.length) { const same = prev === ref; mix(prev, rc); if (!same) ref = prev; } else mix(prev, rc); }
+      else if (!now.box) { idle = 0; if (!darts.length) { const same = prev === ref; mix(prev, rc); if (!same && (!all.box || odd > 3)) { ref = prev; if (odd > 3) clean = prev.slice(); odd = 0; } } else mix(prev, rc); }
     }
   } else if (!still) idle = 0;
   if (still && go && !hit && !cands.length && armed && now.ring > 3 && now.f < .045) { if (++ringN > 1) hit = await rim(rc, now); if (ringN > 24) { prev = rc; if (!darts.length) ref = rc; ringN = 0; ringC = []; aud = null; } } else { ringN = 0; ringC = []; }
@@ -229,15 +248,18 @@ async function look(img, still) {
     let late = [];
     if (out) {
       const E = (await tips(rc, plain ? null : ref, plain || (!all.box && !all.ring) ? null : pieces(darts.some(d => d.ring) ? all.o : all.m).all, .28, [0, 1])).filter(p => p.s > .42 || near(p, darts, 9));
-      late = darts.length && off ? E.filter(p => !near(p, darts, 9)) : []; /* pijl van de volgende speler zit er al in */
+      const gone_ = darts.length && away === darts.length; /* elke pijl is aantoonbaar weg: wat er nu zit is van de volgende beurt */
+      late = gone_ ? E : darts.length && off ? E.filter(p => !near(p, darts, 9)) : []; /* pijl van de volgende speler zit er al in */
       /* punten elders: vaak de pijlen in de hand. Pas geloven als ze lang op precies dezelfde plek zitten */
       const fixed = late.length && late.length === lates.length && late.every(p => near(p, lates, 2.5)); lates = late; aud = null;
-      if (E.length !== late.length) { gone = 0; P = E; } else { want = true; if (!late.length) gone++; else if (fixed) gone += .34; else gone = 0; }
+      if (E.length !== late.length) { gone = 0; P = E; } else { want = true; if (!late.length || gone_) gone++; else if (fixed) gone += .34; else gone = 0; }
     } else { gone = 0; lates = []; }
     if (out && gone >= out) {
-      const had = darts.length, old = ref; darts = []; cands = []; gone = 0; wait = grey = told = false; ref = prev = clean = rc; swStop(); armed = false; armBy = performance.now() + 2500; lates = []; aud = null; extra = []; spare = null; todo = []; send('clear', { had });
+      /* eerst nakijken of er al een nieuwe pijl in zit, met het schone beeld van het lege bord. Anders zou die voorgoed bij het lege bord horen */
+      const ch = V.change(rc, clean), bx = ch.f < .1 ? pieces(ch.o).all : []; let keep = false; if (bx.length) { const N_ = await tips(rc, clean, bx, .25, [0, 1, 2, 3]); if (N_.length) { late = N_; keep = true; } else late = []; }
+      const had = darts.length, old = clean; darts = []; cands = []; gone = 0; wait = grey = told = false; ref = prev = clean = rc; swStop(); armed = keep; armBy = performance.now() + 2500; tlStop(); lates = []; aud = null; extra = []; spare = null; todo = []; send('clear', { had });
       if (!late.length) { if (++turns % 3 === 1 || Math.hypot(dx, dy) > .5) tune(img, dx, dy); }
-      else if (!plain) ref = prev = clean = old; /* leeg beeld klopt nog: de nieuwe pijl komt er de volgende keer vanzelf uit */
+      else if (keep || !plain) ref = prev = clean = old; /* leeg beeld klopt nog: de nieuwe pijl komt er de volgende keer vanzelf uit */
       else { grey = true; for (const c of late.slice(0, 3)) { const d = { id: ++nid, x: c.x, y: c.y, s: c.s, cells: strong(now.m) }; darts.push(d); report('dart', d, rc, { vague: true }); } }
       say('ready'); return { want: true, P: late, f: now.f };
     }
@@ -248,6 +270,9 @@ async function look(img, still) {
   let seen = P;
   if (hit || cands.length || away || !still) { sw = null; swOld = []; swNone = 0; if (!force) swAt = performance.now() + (hit ? 4000 : 1500); }
   else if (clean && (sw || performance.now() > swAt)) { const r = await sweep(rc, now, img, dx, dy); if (r) return { want: r.more, P: r.P || P, f: now.f, dx, dy, out: away }; }
+  if (hit || !still) { if (!still) tl = null; if (hit) { tl = null; tlOld = []; tlAt = 0; odd = 0; } }
+  else if (away) { if (!spare && tlOld.length && accept > darts.length) spare = { ...tlOld[0], rc }; tl = null; }
+  else if (!want && !wait && !own && accept > darts.length) { const r = await tel(rc); if (r) return { want: r.more, P: r.P || P, f: now.f, dx, dy, out: away }; }
   if (still && !want && !grey && !wait && !own && !now.box && all.box) { const r = await audit(rc, all); if (r) { want = r.more; seen = r.E || P; } }
   else if (now.box || !still) aud = null;
   return { want, slow: idle > 2, P: seen, f: now.f, dx, dy, out: away };
@@ -260,6 +285,27 @@ async function rim(rc, now) {
   if (ringC.length && !near(c, ringC, 4)) ringC = []; ringC.push(c); if (ringC.length < 3) return 0;
   const id = bits.at(c), all_ = strong(now.o), mine = all_.filter(i => bits.id[i] === id), d = { id: ++nid, x: c.x, y: c.y, s: c.s, cells: mine.length > 5 ? mine : all_, ring: true }; darts.push(d); if (own) { own = 0; accept++; d.hand = true; } else report('dart', d, rc);
   prev = rc; tries = idle = ringN = 0; ringC = []; told = false; aud = null; extra = []; spare = null; audAt = 0; audOk = false; return 1;
+}
+/* Bordtelling: elke seconde, en meteen na elke pijl. Alles wat afwijkt van het schone lege bord nog eens door het netwerk en vergelijken
+   met de getelde pijlen. Alleen de veranderde stukjes, dus snel. Twee tellingen achter elkaar dezelfde extra punt = pijl erbij. */
+/* Is dit punt een andere kijk op een pijl die al geteld is, maar op de verkeerde plek? (eerste blik was onzeker, daar zit nu geen punt meer, zelfde pluk) Dan verplaatsen, niet bijtellen */
+function moved(c, cells, E, rc) {
+  const in_ = new Set(cells), L_ = darts.filter(d => !d.hand && !d.away && d.x < 900 && d.s < .5 && c.s > d.s * .9 && !near(d, E, 6));
+  const d = L_.find(d => share(d.cells, i => in_.has(i)) > .5) || L_.find(d => d.s < .4 && c.s > d.s + .03); if (!d) return false; /* tweede: heel vage plek waar nu niets meer te zien is */
+  todo = todo.filter(q => q.d !== d); d.x = c.x; d.y = c.y; d.s = c.s; d.better = null; d.ring = Math.hypot(c.x, c.y) > 168 && d.ring; d.cells = cells; report('fix', d, rc, { vague: c.s < .5, alt: [] }); return true;
+}
+const tlStop = () => { tl = null; tlOld = []; tlAt = 0; odd = 0; };
+async function tel(rc) {
+  if (!clean) return null; const t = performance.now();
+  if (!tl) { if (t < tlAt) return null; const m = V.change(rc, clean), bits = m.f < .2 ? pieces(m.o) : null; if (!bits || !bits.all.length) { tlAt = t + 1000; tlOld = []; odd = 0; return null; } tl = { rc, j: job(rc, clean, bits.all) }; }
+  const T = tl; await pass(T.j, T.j.n); if (T.j.n < 4) return { more: true };
+  tl = null; const E = peaks(T.j, .2), L_ = E.filter(p => !near(p, darts, 5) && p.s > (near(p, darts, 9) ? .6 : near(p, darts, 24) ? .52 : .3)) /* vlak naast een getelde pijl: vaak dezelfde pijl, dus strenger */, twice = L_.filter(p => { const o = near(p, tlOld, 2.5); return o && p.s + o.s > .68; }).slice(0, accept - darts.length);
+  if (twice.length) {
+    for (const c of twice) { const cells = body(T.rc, c); if (moved(c, cells, E, T.rc)) continue; const d = { id: ++nid, x: c.x, y: c.y, s: c.s, cells }; darts.push(d); report('dart', d, T.rc, { late: true, vague: c.s < .5, via: 'telling' }); }
+    prev = rc; cands = []; idle = tries = 0; aud = null; extra = []; spare = null; tlOld = []; tlAt = 0; odd = 0; return { more: true, P: E };
+  }
+  tlOld = L_; if (L_.length) { tlAt = 0; if (!twice.length && ++odd > 12) { tlAt = t + 3000; } return { more: odd < 12, P: E }; }
+  odd = darts.length ? 0 : odd + 1; tlAt = t + 1000; return null;
 }
 /* Vangnet: om de paar seconden het hele bord bekijken, los van alles wat hierboven is bijgehouden. Twee keer vergeleken met het
    schone beeld van het lege bord en twee keer zonder. Zo komt ook een pijl boven die ongemerkt in het vergelijkingsbeeld terechtkwam,
@@ -279,7 +325,7 @@ async function sweep(rc, now, img, dx, dy) {
   /* pijl in het bord die niet geteld is */
   const L_ = accept > darts.length && !wait ? A.filter(p => p.s > k && at(p) > (force ? .12 : .2) && !near(p, darts, 9)).concat(grey ? B.filter(p => p.s > .42 && !near(p, darts, 9) && !near(p, A, 5)) : []) : [], twice = L_.filter(p => near(p, swOld, 2.5));
   if (twice.length) {
-    for (const c of twice.slice(0, accept - darts.length)) { const d = { id: ++nid, x: c.x, y: c.y, s: c.s, cells: body(s.rc, c) }; darts.push(d); if (own) { own = 0; accept++; d.hand = true; } else report('dart', d, s.rc, { late: true, vague: true, via: 'ronde' }); }
+    for (const c of twice.slice(0, accept - darts.length)) { const cells = body(s.rc, c); if (moved(c, cells, A, s.rc)) continue; const d = { id: ++nid, x: c.x, y: c.y, s: c.s, cells }; darts.push(d); if (own) { own = 0; accept++; d.hand = true; } else report('dart', d, s.rc, { late: true, vague: true, via: 'ronde' }); }
     prev = rc; cands = []; aud = null; extra = []; spare = null; force = 0; swStop(); send('swept', { n: twice.length }); return { more: true, P: A };
   }
   swOld = L_; if (L_.length) { swAt = 0; return { more: true, P: A }; }
@@ -334,8 +380,8 @@ onmessage = async e => {
   const d = e.data;
   try {
     if (d.type === 'load') { await load(d.total); send('loaded'); }
-    else if (d.type === 'find') { const m = wrap(d), r = await find(lift(m, boost(m)), d.hint); send('found', { r, id: d.id }); }
-    else if (d.type === 'watch') { gainUp = 1; H = d.H; L = d.L; G = d.G; map = V.rectMap(H, L); wait = false; accept = 3; reset(); send('watching'); }
+    else if (d.type === 'find') { const m = wrap(d), r = await find(lift(m, boost(m)), d.hint); calImg = r ? m : null; send('found', { r, id: d.id }); }
+    else if (d.type === 'watch') { gainUp = 1; H = d.H; L = d.L; G = d.G; map = V.rectMap(H, L); wait = false; accept = 3; reset(); cal0 = calImg && d.cal ? V.rectify(calImg, V.rectMap(d.cal.H, d.cal.L)) : null; calImg = null; send('watching'); }
     else if (d.type === 'accept') { accept = darts.length + Math.max(0, d.left); if (d.wait !== undefined) wait = d.wait; }
     else if (d.type === 'hand') { const q = darts.find(x => x.id === d.id); if (q) q.hand = true; } /* speler heeft deze pijl zelf verbeterd: niet meer aankomen */
     else if (d.type === 'again') { force = 1; sw = null; swOld = []; swNone = 0; swAt = 0; } /* Kijk opnieuw */
