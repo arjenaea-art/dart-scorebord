@@ -308,7 +308,7 @@
     try {
       const old = eye.stream && eye.stream.getVideoTracks()[0], id = old && old.getSettings && old.getSettings().deviceId; if (eye.stream) eye.stream.getTracks().forEach(t => t.stop());
       eye.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(id ? { deviceId: { ideal: id } } : {}), facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
-      if (!eye.on) { eye.stream.getTracks().forEach(t => t.stop()); eye.stream = null; } else { video.srcObject = eye.stream; await video.play().catch(() => {}); eye.prev = null; eye.dirty = true; eye.black = eye.deadAt = 0; eye.seenAt = performance.now(); }
+      if (!eye.on) { eye.stream.getTracks().forEach(t => t.stop()); eye.stream = null; } else { video.srcObject = eye.stream; await video.play().catch(() => {}); if (eye.zoom) await track().applyConstraints({ advanced: [{ zoom: eye.zoom }] }).catch(() => {}); eye.prev = null; eye.dirty = true; eye.black = eye.deadAt = 0; eye.seenAt = performance.now(); }
     } catch (e) { if (e && e.name === 'NotAllowedError') camFail(e); } finally { eye.reviving = false; }
   }
   function guard(t0) {
@@ -329,6 +329,7 @@
       if (next) { const l = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); if (l.length < 2) { toast('Dit apparaat heeft maar een camera.'); return; } eye.lens = (eye.lens + 1) % l.length; pick = { deviceId: { exact: l[eye.lens].deviceId } }; }
       if (eye.stream) eye.stream.getTracks().forEach(t => t.stop());
       eye.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...pick, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
+      eye.zoom = 0; eye.zoomed = false;
       video.srcObject = eye.stream; await video.play().catch(() => {}); eye.on = true; $('off').hidden = true;
             calibrate(); if (!eye.run) { eye.run = true; loop(); }
     } catch (e) { camFail(e); }
@@ -346,7 +347,22 @@
     eye.tries++;
     if (r && r.q > .16) { const k = eye.fk; eye.b = { H: V.reframe(r.H, 0, 0, 1 / k), L: { k: r.L.k, cx: r.L.cx / k, cy: r.L.cy / k, f: r.L.f / k }, G: r.G, q: r.q, angle: r.angle, px: r.px / k }; if (eye.spin) eye.b.H = spun(eye.b.H, eye.spin); eye.miss = 0; eye.lum = lum(); eye.good = r.q > .3 ? (eye.good || 0) + 1 : 0; if (eye.auto && eye.good > 1) { eye.auto = false; watch(); eye.again = true; return; } }
     else if (!eye.held) { eye.miss = (eye.miss || 0) + 1; if (eye.miss > 2) eye.b = null; }
-    guide(); drawWire();
+    zoom(); guide(); drawWire();
+  }
+  /* Bord klein in beeld: camera laten inzoomen als het toestel dat kan, zo ver dat het hele bord er nog ruim op past.
+     Gemeten op testfoto's: vanaf 0,75 beeldpunt per mm is de herkenning even goed als dichterbij. Staat het bord er na inzoomen niet meer op, dan weer uit. */
+  const track = () => eye.stream && eye.stream.getVideoTracks()[0];
+  async function setZoom(z) {
+    const k = track(); eye.zoomAt = performance.now(); eye.calId++; eye.b = null; eye.good = 0; eye.tries = 0;
+    try { await k.applyConstraints({ advanced: [{ zoom: z }] }); eye.zoom = z; } catch { eye.zoom = 0; }
+  }
+  function zoom() {
+    const k = track(), b = eye.b, c = eye.cal && !eye.held && k && k.getCapabilities ? k.getCapabilities().zoom : null; if (!c || !(c.max > c.min) || performance.now() - (eye.zoomAt || 0) < 1200) return;
+    const now = eye.zoom || (k.getSettings && k.getSettings().zoom) || c.min, [w, h] = dims(), out = b && Array.from({ length: 24 }, (_, i) => V.toImg(b.H, b.L, ...V.pol(172, i * 15))).some(([x, y]) => x < 2 || y < 2 || x > w - 2 || y > h - 2);
+    if (eye.zoom && (out || (!b && eye.tries > 3))) { const z = eye.zoom0; setZoom(z).then(() => { eye.zoom = 0; }); return; }
+    if (eye.zoomed || !b || b.q <= .3 || b.px >= .95 || out) return;
+    const m = Math.max(...Array.from({ length: 24 }, (_, i) => V.toImg(b.H, b.L, ...V.pol(205, i * 15))).map(([x, y]) => Math.max(Math.abs(x / w * 2 - 1), Math.abs(y / h * 2 - 1)))), f = Math.min(.92 / m, 1.6 / b.px, c.max / now);
+    eye.zoomed = true; if (f > 1.15) { eye.zoom0 = now; setZoom(now * f); }
   }
   const spun = (H, d) => { const c = Math.cos(d * Math.PI / 180), n = Math.sin(d * Math.PI / 180); return [H[0] * c + H[1] * n, -H[0] * n + H[1] * c, H[2], H[3] * c + H[4] * n, -H[3] * n + H[4] * c, H[5], H[6] * c + H[7] * n, -H[6] * n + H[7] * c, H[8]]; };
   function lum() { const [w, h] = dims(), p = []; for (let i = 0; i < 20; i += 2) { const [x, y] = V.apply(eye.b.H, ...V.pol(135, i * 18 + 18)); if (x > 0 && y > 0 && x < w && y < h) p.push([x, y]); } if (!p.length) return 200; const d = grab(0, 0, w, h, 160, Math.round(160 * h / w), tiny, tx), W = 160, k = 160 / w; const v = p.map(([x, y]) => { const i = ((y * k | 0) * W + (x * k | 0)) * 4; return Math.max(d[i], d[i + 1], d[i + 2]); }).sort((a, b) => a - b); return v[v.length >> 1]; }
@@ -356,9 +372,9 @@
     else if (!b) t = eye.tries > 2 ? 'Bord nog niet gevonden. Zorg dat het hele bord in beeld is, met genoeg licht.' : 'Bord zoeken. Richt de camera op het hele bord.';
     else {
       const [w, h] = dims(), all = Array.from({ length: 24 }, (_, i) => V.toImg(b.H, b.L, ...V.pol(172, i * 15))).every(([x, y]) => x > 2 && y > 2 && x < w - 2 && y < h - 2);
-      L.push(['Hele bord in beeld', all], ['Groot genoeg', b.px >= 1.25], ['Hoek goed', b.angle < 58], ['Genoeg licht', eye.lum > 85], ['Lijnen op de draden', b.q > .3]);
+      L.push(['Hele bord in beeld', all], ['Groot genoeg', b.px >= .75], ['Hoek goed', b.angle < 58], ['Genoeg licht', eye.lum > 85], ['Lijnen op de draden', b.q > .3]);
       const bad = L.filter(q => !q[1]).map(q => q[0]);
-      t = !bad.length ? 'Bord gevonden. Staat de rode lijn bij de 20? Haal alle pijlen eruit en tik Begin.' : bad[0] === 'Hele bord in beeld' ? 'Hele bord moet in beeld.' : bad[0] === 'Groot genoeg' ? 'Zet de telefoon dichterbij, bord is te klein.' : bad[0] === 'Hoek goed' ? 'Te schuin. Zet de telefoon meer naar voren.' : bad[0] === 'Genoeg licht' ? 'Te donker. Zet een lamp op het bord.' : 'Bijna. Houd de telefoon stil of sleep de 4 punten op de draden.';
+      t = !bad.length ? 'Bord gevonden. Staat de rode lijn bij de 20? Haal alle pijlen eruit en tik Begin.' : bad[0] === 'Hele bord in beeld' ? 'Hele bord moet in beeld.' : bad[0] === 'Groot genoeg' ? 'Bord is klein in beeld. Zet de telefoon dichterbij of tik Lens. Beginnen kan wel.' : bad[0] === 'Hoek goed' ? 'Te schuin. Zet de telefoon meer naar voren.' : bad[0] === 'Genoeg licht' ? 'Te donker. Zet een lamp op het bord.' : 'Bijna. Houd de telefoon stil of sleep de 4 punten op de draden.';
     }
     $('ctext').textContent = t; $('checks').innerHTML = L.map(([n, k]) => `<li class="${k ? 'ok' : ''}">${n}</li>`).join('');
     $('calOk').disabled = !(b && eye.ready && (b.q > .3 || eye.held)); $('retry').hidden = !eye.fail;
@@ -369,7 +385,7 @@
     eye.watching = true; eye.wait = false; eye.left = eye.n = -1; eye.state = ''; eye.prev = null; eye.out = null; eye.dirty = true; eye.quiet = 0; eye.want = true; live = []; leaveCal(); draw();
   }
   $('calOk').addEventListener('click', () => { unlock(); watch(); });
-  $('find').addEventListener('click', () => { eye.held = false; eye.spin = 0; eye.b = null; eye.tries = 0; guide(); drawWire(); });
+  $('find').addEventListener('click', () => { if (eye.zoom) setZoom(eye.zoom0).then(() => { eye.zoom = 0; }); eye.zoomed = false; eye.held = false; eye.spin = 0; eye.b = null; eye.tries = 0; guide(); drawWire(); });
   $('turnB').addEventListener('click', () => { if (!eye.b) return; eye.spin = (eye.spin + 36) % 360; eye.b.H = spun(eye.b.H, 36); drawWire(); });
   $('lens').addEventListener('click', () => startCam(true)); $('camOn').addEventListener('click', () => startCam()); $('retry').addEventListener('click', () => { eye.fail = ''; worker(); guide(); });
   $('camSkip').addEventListener('click', () => { store({ cam: false }); setTab('keys'); draw(); });
